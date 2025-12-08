@@ -31,6 +31,16 @@ import com.ml.tomatoscan.viewmodels.UserViewModel
 import com.ml.tomatoscan.viewmodels.UserViewModelFactory
 import com.ml.tomatoscan.data.HistoryRepository
 import kotlinx.coroutines.launch
+import android.util.Log
+import android.content.ContentValues
+import android.os.Environment
+import android.provider.MediaStore
+import java.io.File
+import java.io.FileInputStream
+import java.text.SimpleDateFormat
+import java.util.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -43,6 +53,8 @@ fun SettingsScreen(
     var showLanguageDialog by remember { mutableStateOf(false) }
     var showNameDialog by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
+    var showExportDialog by remember { mutableStateOf(false) }
+    var exportMessage by remember { mutableStateOf("") }
     val userName by userViewModel.userName.collectAsState()
     val themeMode by userViewModel.themeMode.collectAsState()
     val appLanguage by userViewModel.appLanguage.collectAsState()
@@ -150,6 +162,19 @@ fun SettingsScreen(
                     title = stringResource(id = com.ml.tomatoscan.R.string.settings_section_data_privacy),
                     items = listOf(
                         SettingsItem(
+                            icon = Icons.Default.FileDownload,
+                            title = "Export Database",
+                            subtitle = "Export scan history to Downloads folder",
+                            onClick = {
+                                coroutineScope.launch {
+                                    exportDatabase(context) { message ->
+                                        exportMessage = message
+                                        showExportDialog = true
+                                    }
+                                }
+                            }
+                        ),
+                        SettingsItem(
                             icon = Icons.Default.Security,
                             title = stringResource(id = com.ml.tomatoscan.R.string.settings_privacy_policy),
                             subtitle = stringResource(id = com.ml.tomatoscan.R.string.settings_privacy_policy_sub),
@@ -231,6 +256,13 @@ fun SettingsScreen(
 
     if (showPrivacyDialog) {
         PrivacyPolicyDialog(onDismiss = { showPrivacyDialog = false })
+    }
+
+    if (showExportDialog) {
+        ExportResultDialog(
+            message = exportMessage,
+            onDismiss = { showExportDialog = false }
+        )
     }
 }
 
@@ -605,5 +637,84 @@ fun SettingsItemRowWithToggle(item: SettingsItemWithToggle) {
                 checkedTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
             )
         )
+    }
+}
+
+@Composable
+fun ExportResultDialog(message: String, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { 
+            Icon(
+                Icons.Default.FileDownload, 
+                contentDescription = "Export Database",
+                tint = if (message.contains("successfully", ignoreCase = true)) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.error
+                }
+            )
+        },
+        title = { Text("Database Export", fontWeight = FontWeight.Bold) },
+        text = { Text(message) },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        }
+    )
+}
+
+private suspend fun exportDatabase(context: android.content.Context, onComplete: (String) -> Unit) {
+    withContext(Dispatchers.IO) {
+        try {
+            // Get database file from internal storage using correct database name
+            val dbFile = File(context.getDatabasePath("tomato_scan_database").absolutePath)
+            
+            Log.d("DatabaseExport", "Looking for database at: ${dbFile.absolutePath}")
+            Log.d("DatabaseExport", "Database exists: ${dbFile.exists()}")
+            
+            if (!dbFile.exists()) {
+                // Try to list available databases
+                val databasesDir = File(context.applicationInfo.dataDir, "databases")
+                val availableDbs = databasesDir.listFiles()?.map { it.name }?.joinToString(", ") ?: "none"
+                Log.d("DatabaseExport", "Available databases: $availableDbs")
+                onComplete("Database file not found at ${dbFile.absolutePath}\n\nAvailable: $availableDbs")
+                return@withContext
+            }
+
+            // Create timestamp for unique filename
+            val timestamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
+            val exportFileName = "TomatoScan_DB_$timestamp.db"
+            
+            // Get Downloads directory
+            val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            
+            if (!downloadsDir.exists()) {
+                downloadsDir.mkdirs()
+            }
+
+            val exportFile = File(downloadsDir, exportFileName)
+            
+            // Copy database file to Downloads
+            dbFile.inputStream().use { input ->
+                exportFile.outputStream().use { output ->
+                    input.copyTo(output)
+                }
+            }
+            
+            if (exportFile.exists()) {
+                val message = "Database exported successfully!\n\n" +
+                        "File: $exportFileName\n" +
+                        "Location: ${downloadsDir.absolutePath}\n" +
+                        "Size: ${String.format("%.2f KB", exportFile.length() / 1024.0)}"
+                Log.d("DatabaseExport", message)
+                onComplete(message)
+            } else {
+                onComplete("Failed to export database: Export file not created")
+            }
+            
+        } catch (e: Exception) {
+            Log.e("DatabaseExport", "Export failed", e)
+            onComplete("Export failed: ${e.localizedMessage ?: e.message ?: "Unknown error"}")
+        }
     }
 }
