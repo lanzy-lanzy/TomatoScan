@@ -82,7 +82,7 @@ fun ImageCaptureGuidelines(
                 color = Color(0xFFFF9800)
             )
             
-            Divider(modifier = Modifier.padding(vertical = 8.dp))
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
             
             Text(
                 text = "Following these guidelines ensures consistent and accurate analysis results.",

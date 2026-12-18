@@ -1,88 +1,126 @@
 package com.ml.tomatoscan.ui.screens
 
-import android.graphics.Typeface
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
-import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.material.ExperimentalMaterialApi
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
+import androidx.compose.material.icons.filled.Analytics
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Circle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Dangerous
+import androidx.compose.material.icons.filled.Eco
+import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.LocalHospital
 import androidx.compose.material.icons.filled.Nightlight
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Science
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Texture
+import androidx.compose.material.icons.filled.Timeline
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.pullrefresh.PullRefreshIndicator
 import androidx.compose.material.pullrefresh.pullRefresh
 import androidx.compose.material.pullrefresh.rememberPullRefreshState
-import androidx.compose.material3.*
-import coil.compose.AsyncImage
-import androidx.compose.runtime.*
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import coil.compose.rememberAsyncImagePainter
-import coil.request.ImageRequest
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
-import com.github.mikephil.charting.charts.PieChart
-import com.github.mikephil.charting.components.Legend
-import com.github.mikephil.charting.data.PieData
-import com.github.mikephil.charting.data.PieDataSet
-import com.github.mikephil.charting.data.PieEntry
-import com.github.mikephil.charting.formatter.PercentFormatter
-import android.app.Application
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.material.ExperimentalMaterialApi
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalContext
+import coil.compose.AsyncImage
 import com.ml.tomatoscan.R
 import com.ml.tomatoscan.models.ScanResult
 import com.ml.tomatoscan.ui.navigation.BottomNavItem
+import com.ml.tomatoscan.ui.theme.BotanicalEmerald
+import com.ml.tomatoscan.ui.theme.CrimsonDeep
+import com.ml.tomatoscan.ui.theme.CrimsonPrimary
+import com.ml.tomatoscan.ui.theme.CrimsonPrimaryLight
+import com.ml.tomatoscan.ui.theme.HarvestAmber
+import com.ml.tomatoscan.ui.theme.StatusHealthy
+import com.ml.tomatoscan.ui.theme.StatusModerate
+import com.ml.tomatoscan.ui.theme.StatusSevere
 import com.ml.tomatoscan.viewmodels.TomatoScanViewModel
 import com.ml.tomatoscan.viewmodels.UserViewModel
-
-import com.ml.tomatoscan.viewmodels.UserViewModelFactory
 import java.text.SimpleDateFormat
-import java.util.*
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterialApi::class)
 @Composable
@@ -96,7 +134,10 @@ fun DashboardScreen(
     val userProfilePictureUri by userViewModel.userProfilePictureUri.collectAsState()
     val isHistoryLoading by viewModel.isHistoryLoading.collectAsState()
     val isRefreshing by viewModel.isRefreshing.collectAsState()
-    val pullRefreshState = rememberPullRefreshState(refreshing = isRefreshing, onRefresh = { viewModel.refresh() })
+    val pullRefreshState = rememberPullRefreshState(
+        refreshing = isRefreshing,
+        onRefresh = { viewModel.refresh() }
+    )
 
     val imagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -104,193 +145,321 @@ fun DashboardScreen(
         userViewModel.updateUserProfilePictureUri(uri)
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Box(modifier = Modifier.pullRefresh(pullRefreshState)) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
-                    .verticalScroll(rememberScrollState())
-            ) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .pullRefresh(pullRefreshState)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+        ) {
             DashboardHeader(
                 userName = userName,
                 profilePictureUri = userProfilePictureUri,
-                onProfileClick = { imagePickerLauncher.launch("image/*") }
+                onProfileClick = { imagePickerLauncher.launch("image/*") },
+                onQuickScanClick = {
+                    viewModel.clearAnalysisState()
+                    navController.navigate(BottomNavItem.Analysis.route)
+                    viewModel.setDirectCameraMode(true)
+                }
             )
-            Spacer(modifier = Modifier.height(24.dp))
-            // Crossfade to smoothly transition between loading and content
-            Crossfade(targetState = isHistoryLoading && scanHistory.isEmpty()) { isLoading ->
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            Crossfade(
+                targetState = isHistoryLoading && scanHistory.isEmpty(),
+                label = "dashboard_loading"
+            ) { isLoading ->
                 if (isLoading) {
-                    Box(modifier = Modifier.fillMaxSize().padding(top=100.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 80.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                     }
                 } else {
-                    Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-                        StatsSection(scanHistory = scanHistory)
-                        Spacer(modifier = Modifier.height(24.dp))
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(24.dp)
+                    ) {
+                        Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                            StatsSection(scanHistory = scanHistory)
+                        }
+
                         DiseaseInformationSection()
-                        Spacer(modifier = Modifier.height(24.dp))
-                        RecentScansSection(navController = navController, scanHistory = scanHistory, imageLoader = viewModel.imageLoader)
-                        Spacer(modifier = Modifier.height(24.dp))
-                        DiseaseDetectionInsights(scanHistory = scanHistory)
-                        Spacer(modifier = Modifier.height(80.dp))
+
+                        if (scanHistory.isNotEmpty()) {
+                            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                                RecentScansSection(
+                                    navController = navController,
+                                    scanHistory = scanHistory,
+                                    imageLoader = viewModel.imageLoader
+                                )
+                            }
+                        }
+
+                        Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                            DiseaseDetectionInsights(scanHistory = scanHistory)
+                        }
+
+                        // Clearance for the floating Liquid Glass bottom bar
+                        Spacer(
+                            modifier = Modifier
+                                .navigationBarsPadding()
+                                .height(112.dp)
+                        )
                     }
                 }
             }
         }
+
         PullRefreshIndicator(
             refreshing = isRefreshing,
             state = pullRefreshState,
-            modifier = Modifier.align(Alignment.TopCenter)
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding(),
+            backgroundColor = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.primary
         )
-    }
-
-//        FloatingActionButton(
-//            onClick = { navController.navigate(BottomNavItem.Analysis.route) },
-//            shape = RoundedCornerShape(16.dp),
-//            containerColor = MaterialTheme.colorScheme.primary,
-//            modifier = Modifier
-//                .align(Alignment.BottomEnd)
-//                .padding(16.dp)
-//        ) {
-//            Icon(
-//                imageVector = Icons.Default.Add,
-//                contentDescription = "New Scan",
-//                tint = MaterialTheme.colorScheme.onPrimary
-//            )
-//        }
     }
 }
 
 @Composable
-fun DashboardHeader(userName: String, profilePictureUri: String?, onProfileClick: () -> Unit) {
+fun DashboardHeader(
+    userName: String,
+    profilePictureUri: String?,
+    onProfileClick: () -> Unit,
+    onQuickScanClick: () -> Unit = {}
+) {
     var isVisible by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        isVisible = true
+    LaunchedEffect(Unit) { isVisible = true }
+
+    val currentDate = remember {
+        SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(Date())
     }
-    val currentDate = SimpleDateFormat("EEEE, MMMM d", Locale.getDefault()).format(Date())
-    val (greeting, icon) = when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
-        in 0..11 -> "Good Morning!" to Icons.Default.WbSunny
-        in 12..17 -> "Good Afternoon!" to Icons.Default.WbSunny
-        else -> "Good Evening!" to Icons.Default.Nightlight
+    val (greeting, icon) = remember {
+        when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
+            in 0..11 -> "Good Morning" to Icons.Default.WbSunny
+            in 12..17 -> "Good Afternoon" to Icons.Default.WbSunny
+            else -> "Good Evening" to Icons.Default.Nightlight
+        }
     }
+
+    val headerShape = RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp)
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(180.dp) // Reduced height
+            .clip(headerShape)
             .background(
-                brush = Brush.verticalGradient(
+                brush = Brush.linearGradient(
                     colors = listOf(
-                        MaterialTheme.colorScheme.primary,
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
-                    )
+                        CrimsonDeep,
+                        CrimsonPrimary,
+                        CrimsonPrimaryLight
+                    ),
+                    start = Offset(0f, 0f),
+                    end = Offset(900f, 700f)
                 )
             )
-            .padding(horizontal = 24.dp, vertical = 20.dp),
-        contentAlignment = Alignment.TopStart
     ) {
+        // Soft ambient botanical glass circles in header background
+        Canvas(modifier = Modifier.matchParentSize()) {
+            drawCircle(
+                color = Color.White.copy(alpha = 0.08f),
+                radius = size.width * 0.36f,
+                center = Offset(size.width * 0.92f, size.height * 0.14f)
+            )
+            drawCircle(
+                color = BotanicalEmerald.copy(alpha = 0.22f),
+                radius = size.width * 0.28f,
+                center = Offset(size.width * 0.08f, size.height * 0.92f)
+            )
+        }
+
         Column(
-            modifier = Modifier.fillMaxHeight(),
-            verticalArrangement = Arrangement.SpaceBetween
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 18.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            AnimatedVisibility(
+                visible = isVisible,
+                enter = fadeIn(tween(450)) + slideInVertically(initialOffsetY = { -24 }, animationSpec = tween(450))
             ) {
-                AnimatedVisibility(
-                    visible = isVisible,
-                    enter = fadeIn(animationSpec = tween(durationMillis = 500, delayMillis = 200)) +
-                            slideInVertically(initialOffsetY = { -40 }, animationSpec = tween(durationMillis = 500, delayMillis = 200))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            // --- Lively Animated Tomato Logo ---
-                            val infiniteTransition = rememberInfiniteTransition(label = "tomato-logo")
-                            val swing by infiniteTransition.animateFloat(
-                                initialValue = -10f,
-                                targetValue = 10f,
-                                animationSpec = infiniteRepeatable(
-                                    animation = tween(1200, easing = { it * it }),
-                                    repeatMode = RepeatMode.Reverse
-                                ), label = "swing"
-                            )
-                            Icon(
-                                painter = painterResource(id = R.drawable.tomato_leaf),
-                                contentDescription = "App Logo",
-                                tint = Color.Unspecified,
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .graphicsLayer(rotationZ = swing)
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                text = greeting,
-                                style = MaterialTheme.typography.headlineMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimary
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            // --- Lively Animated Day/Night Icon ---
-                            val dayNightTransition = rememberInfiniteTransition(label = "day-night")
-                            val dayNightAnim by dayNightTransition.animateFloat(
-                                initialValue = 0f,
-                                targetValue = if (icon == Icons.Default.WbSunny) 360f else if (icon == Icons.Default.Nightlight) 10f else 0f,
-                                animationSpec = infiniteRepeatable(
-                                    animation = tween(
-                                        durationMillis = if (icon == Icons.Default.WbSunny) 3000 else 1200,
-                                        easing = LinearEasing
-                                    ),
-                                    repeatMode = RepeatMode.Restart
-                                ), label = "day-night"
-                            )
+                    Column(modifier = Modifier.weight(1f)) {
+                        // Frosted date pill
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(Color.White.copy(alpha = 0.18f))
+                                .border(
+                                    width = 1.dp,
+                                    color = Color.White.copy(alpha = 0.30f),
+                                    shape = RoundedCornerShape(50)
+                                )
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Icon(
                                 imageVector = icon,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .graphicsLayer(
-                                        rotationZ = if (icon == Icons.Default.WbSunny) dayNightAnim else 0f,
-                                        translationY = if (icon == Icons.Default.Nightlight) dayNightAnim else 0f
-                                    )
+                                tint = Color.White,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = currentDate,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "$greeting,",
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White
                             )
                         }
                         Text(
-                            text = userName,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Normal,
-                            color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f)
+                            text = userName.ifBlank { "Grower" },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = Color.White.copy(alpha = 0.88f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    // Glass-ringed user avatar
+                    Box(
+                        modifier = Modifier
+                            .size(58.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.22f))
+                            .border(
+                                width = 2.dp,
+                                color = Color.White.copy(alpha = 0.72f),
+                                shape = CircleShape
+                            )
+                            .clickable { onProfileClick() }
+                            .padding(3.dp)
+                    ) {
+                        AsyncImage(
+                            model = profilePictureUri ?: R.drawable.ic_launcher_foreground,
+                            contentDescription = "User Avatar",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(CircleShape)
                         )
                     }
                 }
-                AnimatedVisibility(
-                    visible = isVisible,
-                    enter = fadeIn(animationSpec = tween(durationMillis = 500, delayMillis = 400)) +
-                            slideInHorizontally(initialOffsetX = { 200 }, animationSpec = tween(durationMillis = 500, delayMillis = 400))
-                ) {
-                    AsyncImage(
-                        model = profilePictureUri ?: R.drawable.ic_launcher_foreground,
-                        contentDescription = "User Avatar",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(60.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.2f))
-                            .clickable { onProfileClick() }
-                    )
-                }
             }
-            AnimatedVisibility(
-                visible = isVisible,
-                enter = fadeIn(animationSpec = tween(durationMillis = 500, delayMillis = 600))
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            // Frosted Liquid-Glass Quick Scan Hero Action Bar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(Color.White.copy(alpha = 0.16f))
+                    .border(
+                        width = 1.dp,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.55f),
+                                Color.White.copy(alpha = 0.15f)
+                            )
+                        ),
+                        shape = RoundedCornerShape(22.dp)
+                    )
+                    .clickable { onQuickScanClick() }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = currentDate,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f)
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color.White.copy(alpha = 0.22f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.tomato_leaf),
+                            contentDescription = null,
+                            tint = Color.Unspecified,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = "Diagnose Tomato Leaf",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                        Text(
+                            text = "Instant YOLOv11 + Gemini AI check",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.84f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = Color.White,
+                    shadowElevation = 4.dp
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CameraAlt,
+                            contentDescription = null,
+                            tint = CrimsonPrimary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = "Scan",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = CrimsonPrimary
+                        )
+                    }
+                }
             }
         }
     }
@@ -300,11 +469,11 @@ fun DashboardHeader(userName: String, profilePictureUri: String?, onProfileClick
 fun StatsSection(scanHistory: List<ScanResult>) {
     val totalScans = scanHistory.size
     val lastScanDate = if (scanHistory.isNotEmpty()) {
-        SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).format(scanHistory.maxByOrNull { it.timestamp }!!.timestamp)
+        SimpleDateFormat("MMM d", Locale.getDefault())
+            .format(scanHistory.maxByOrNull { it.timestamp }!!.timestamp)
     } else {
-        "N/A"
+        "—"
     }
-    // Simplified quality score for demonstration
     val averageQuality = if (scanHistory.isNotEmpty()) {
         val qualityScore = scanHistory.map {
             when (it.quality) {
@@ -316,66 +485,109 @@ fun StatsSection(scanHistory: List<ScanResult>) {
             }
         }.sum()
         val avg = qualityScore.toFloat() / totalScans
-        "%.1f".format(avg) + "/4.0"
+        "%.1f".format(avg)
     } else {
-        "N/A"
+        "—"
     }
 
     Column {
         Text(
-            text = "Your Statistics",
+            text = "Overview",
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(bottom = 16.dp)
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.padding(bottom = 12.dp)
         )
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            StatCard(title = "Total Scans", value = totalScans.toString(), modifier = Modifier.weight(1f))
-            StatCard(title = "Avg. Quality", value = averageQuality, modifier = Modifier.weight(1f))
-            StatCard(title = "Last Scan", value = lastScanDate, modifier = Modifier.weight(1f))
+            StatCard(
+                title = "Total Scans",
+                value = totalScans.toString(),
+                icon = Icons.Default.CheckCircle,
+                accentColor = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.weight(1f)
+            )
+            StatCard(
+                title = "Avg Score",
+                value = if (averageQuality == "—") "—" else "$averageQuality/4",
+                icon = Icons.Default.Star,
+                accentColor = BotanicalEmerald,
+                modifier = Modifier.weight(1f)
+            )
+            StatCard(
+                title = "Last Scan",
+                value = lastScanDate,
+                icon = Icons.Default.Schedule,
+                accentColor = HarvestAmber,
+                modifier = Modifier.weight(1f)
+            )
         }
     }
 }
 
 @Composable
-fun StatCard(title: String, value: String, modifier: Modifier = Modifier) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+fun StatCard(
+    title: String,
+    value: String,
+    icon: ImageVector = Icons.Default.CheckCircle,
+    accentColor: Color = MaterialTheme.colorScheme.primary,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shadowElevation = 2.dp
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.Start
         ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(accentColor.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = value,
-                style = MaterialTheme.typography.headlineSmall,
+                style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.primary
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = title,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
 }
 
-// Enhanced data class for tomato leaf diseases
 data class TomatoDisease(
     val name: String,
     val description: String,
     val symptoms: String,
     val severity: DiseaseSeverity,
     val icon: ImageVector,
-    val imageUrl: String,
+    @DrawableRes val imageRes: Int,
     val detailedSymptoms: List<String>,
     val causes: List<String>,
     val prevention: List<String>,
@@ -396,11 +608,11 @@ fun DiseaseInformationSection() {
         listOf(
             TomatoDisease(
                 name = "Early Blight",
-                description = "Fungal disease causing dark spots with concentric rings on leaves",
-                symptoms = "Brown spots with target-like rings, yellowing leaves",
+                description = "Fungal disease causing dark spots with concentric target-like rings on lower leaves.",
+                symptoms = "Brown target rings, yellowing leaves",
                 severity = DiseaseSeverity.MEDIUM,
                 icon = Icons.Default.Warning,
-                imageUrl = "https://content.ces.ncsu.edu/media/images/IMG_1302.jpeg",
+                imageRes = R.drawable.disease_early_blight,
                 detailedSymptoms = listOf(
                     "Dark brown spots with concentric rings (target-like appearance)",
                     "Yellowing of leaves starting from bottom of plant",
@@ -440,11 +652,11 @@ fun DiseaseInformationSection() {
             ),
             TomatoDisease(
                 name = "Late Blight",
-                description = "Serious fungal disease that can destroy entire crops rapidly",
-                symptoms = "Water-soaked spots, white fuzzy growth, rapid leaf death",
+                description = "Destructive fungal-like pathogen capable of collapsing entire tomato crops rapidly.",
+                symptoms = "Water-soaked lesions, white fuzzy undersides",
                 severity = DiseaseSeverity.CRITICAL,
                 icon = Icons.Default.Dangerous,
-                imageUrl = "https://content.ces.ncsu.edu/media/images/IMG_0600.jpeg",
+                imageRes = R.drawable.disease_late_blight,
                 detailedSymptoms = listOf(
                     "Water-soaked lesions on leaves and stems",
                     "White fuzzy growth on undersides of leaves",
@@ -484,11 +696,11 @@ fun DiseaseInformationSection() {
             ),
             TomatoDisease(
                 name = "Bacterial Spot",
-                description = "Bacterial infection causing small dark spots on leaves and fruit",
-                symptoms = "Small dark spots with yellow halos, leaf drop",
+                description = "Bacterial infection producing dark water-soaked specks with yellow halos.",
+                symptoms = "Dark specks with yellow halos, leaf drop",
                 severity = DiseaseSeverity.MEDIUM,
                 icon = Icons.Default.Circle,
-                imageUrl = "https://content.ces.ncsu.edu/media/images/K_Johnson_7082.JPG",
+                imageRes = R.drawable.disease_bacterial_spot,
                 detailedSymptoms = listOf(
                     "Small, dark brown to black spots on leaves",
                     "Yellow halos around spots",
@@ -528,11 +740,11 @@ fun DiseaseInformationSection() {
             ),
             TomatoDisease(
                 name = "Mosaic Virus",
-                description = "Viral disease causing mottled yellow and green patterns",
-                symptoms = "Mottled coloring, stunted growth, distorted leaves",
+                description = "Viral disease causing mottled yellow-green foliage and distorted leaf growth.",
+                symptoms = "Mottled yellow/green leaves, stunted growth",
                 severity = DiseaseSeverity.HIGH,
                 icon = Icons.Default.Texture,
-                imageUrl = "https://content.ces.ncsu.edu/media/images/1_xsV4R5h.jpeg",
+                imageRes = R.drawable.disease_mosaic_virus,
                 detailedSymptoms = listOf(
                     "Mottled yellow and green patterns on leaves",
                     "Stunted plant growth",
@@ -572,11 +784,11 @@ fun DiseaseInformationSection() {
             ),
             TomatoDisease(
                 name = "Septoria Leaf Spot",
-                description = "Fungal disease with small circular spots and dark centers",
-                symptoms = "Small circular spots with dark centers, yellowing leaves",
+                description = "Fungal leaf spot characterized by tiny circular gray lesions with dark borders.",
+                symptoms = "Small gray circular spots, dark centers",
                 severity = DiseaseSeverity.MEDIUM,
                 icon = Icons.Default.FiberManualRecord,
-                imageUrl = "https://content.ces.ncsu.edu/media/images/IMG_0675_NLNaTrA.jpeg",
+                imageRes = R.drawable.disease_septoria_leaf_spot,
                 detailedSymptoms = listOf(
                     "Small, circular spots with dark centers",
                     "Gray to brown spots with dark borders",
@@ -613,22 +825,38 @@ fun DiseaseInformationSection() {
                     "Disease progresses up the plant"
                 ),
                 optimalConditions = "Maintain good air circulation, avoid overhead watering, and remove lower leaves to prevent this common fungal disease."
-            ),
-
+            )
         )
     }
 
     Column {
-        Text(
-            text = "Common Tomato Diseases",
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(bottom = 16.dp)
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
+                Text(
+                    text = "Disease Field Guide",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Text(
+                    text = "Tap any condition for symptoms & care",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
 
-        LazyColumn(
-            modifier = Modifier.height(400.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+        Spacer(modifier = Modifier.height(14.dp))
+
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             items(diseases) { disease ->
                 DiseaseCard(
@@ -639,7 +867,6 @@ fun DiseaseInformationSection() {
         }
     }
 
-    // Disease Detail Modal
     selectedDisease?.let { disease ->
         DiseaseDetailDialog(
             disease = disease,
@@ -653,126 +880,120 @@ fun DiseaseCard(
     disease: TomatoDisease,
     onClick: () -> Unit = {}
 ) {
-    var isPressed by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.95f else 1f,
-        animationSpec = spring(dampingRatio = 0.6f),
-        label = "card_scale"
-    )
     val severityColor = when (disease.severity) {
-        DiseaseSeverity.LOW -> MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
-        DiseaseSeverity.MEDIUM -> MaterialTheme.colorScheme.secondary
-        DiseaseSeverity.HIGH -> MaterialTheme.colorScheme.tertiary
-        DiseaseSeverity.CRITICAL -> MaterialTheme.colorScheme.error
+        DiseaseSeverity.LOW -> StatusHealthy
+        DiseaseSeverity.MEDIUM -> HarvestAmber
+        DiseaseSeverity.HIGH -> StatusModerate
+        DiseaseSeverity.CRITICAL -> StatusSevere
     }
-
     val severityText = when (disease.severity) {
         DiseaseSeverity.LOW -> "Low Risk"
-        DiseaseSeverity.MEDIUM -> "Medium Risk"
+        DiseaseSeverity.MEDIUM -> "Medium"
         DiseaseSeverity.HIGH -> "High Risk"
         DiseaseSeverity.CRITICAL -> "Critical"
     }
 
-    Card(
+    Surface(
         modifier = Modifier
-            .fillMaxWidth()
-            .scale(scale)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = {
-                    onClick()
-                }
-            )
+            .width(236.dp)
             .semantics {
                 contentDescription = "Disease information card for ${disease.name}. Tap for detailed information."
-            },
-        shape = RoundedCornerShape(16.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            }
+            .clickable { onClick() },
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shadowElevation = 3.dp
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Disease image with severity color background
+        Column {
             Box(
                 modifier = Modifier
-                    .size(56.dp)
-                    .background(
-                        color = severityColor.copy(alpha = 0.2f),
-                        shape = CircleShape
-                    )
-                    .clip(CircleShape),
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .height(126.dp)
             ) {
-                AsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current)
-                        .data(disease.imageUrl)
-                        .crossfade(true)
-                        .build(),
+                Image(
+                    painter = painterResource(id = disease.imageRes),
                     contentDescription = "${disease.name} affected leaf",
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(CircleShape),
                     contentScale = ContentScale.Crop,
-                    placeholder = painterResource(android.R.drawable.ic_menu_gallery),
-                    error = painterResource(android.R.drawable.ic_menu_report_image)
+                    modifier = Modifier.fillMaxSize()
                 )
-            }
-
-            Spacer(modifier = Modifier.width(16.dp))
-
-            // Disease information
-            Column(
-                modifier = Modifier.weight(1f)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                // Subtle bottom scrim for smooth visual transition
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .align(Alignment.BottomCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.45f))
+                            )
+                        )
+                )
+                // Frosted glass severity chip
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = Color.Black.copy(alpha = 0.58f),
+                    border = BorderStroke(1.dp, severityColor.copy(alpha = 0.75f)),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(10.dp)
                 ) {
-                    Text(
-                        text = disease.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-
-                    // Severity badge
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = severityColor.copy(alpha = 0.15f)
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(severityColor)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
                         Text(
                             text = severityText,
                             style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Medium,
-                            color = severityColor,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                 }
+            }
 
+            Column(modifier = Modifier.padding(14.dp)) {
+                Text(
+                    text = disease.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
                 Spacer(modifier = Modifier.height(4.dp))
-
                 Text(
                     text = disease.description,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
-                    maxLines = 2
-                )
-
-                Spacer(modifier = Modifier.height(4.dp))
-
-                Text(
-                    text = "Symptoms: ${disease.symptoms}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                    maxLines = 1
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "View treatment guide",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
             }
         }
     }
@@ -780,262 +1001,235 @@ fun DiseaseCard(
 
 @Composable
 fun DiseaseDetectionInsights(scanHistory: List<ScanResult>) {
-    // Calculate disease detection statistics
     val diseaseCounts = scanHistory.groupingBy { it.diseaseDetected }.eachCount()
     val totalScans = scanHistory.size
     val healthyCount = diseaseCounts["Healthy"] ?: 0
-    val diseaseCount = totalScans - healthyCount
-    val healthyPercentage = if (totalScans > 0) (healthyCount.toFloat() / totalScans * 100).toInt() else 0
-    
-    // Get most common disease
+    val healthyRatio = if (totalScans > 0) healthyCount.toFloat() / totalScans else 0f
+    val healthyPercentage = (healthyRatio * 100).toInt()
+    val animatedRatio by animateFloatAsState(
+        targetValue = healthyRatio,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow),
+        label = "health_ring_ratio"
+    )
+
     val mostCommonDisease = diseaseCounts.filter { it.key != "Healthy" }.maxByOrNull { it.value }
-    
-    // Get recent trend (last 5 scans)
     val recentScans = scanHistory.takeLast(5)
     val recentHealthyCount = recentScans.count { it.diseaseDetected == "Healthy" }
     val trendText = when {
-        recentScans.isEmpty() -> "No recent data"
-        recentHealthyCount >= 4 -> "Excellent health trend"
+        recentScans.isEmpty() -> "No recent scans"
+        recentHealthyCount >= 4 -> "Strong healthy trend"
         recentHealthyCount >= 2 -> "Moderate health trend"
-        else -> "Needs attention"
+        else -> "Requires attention"
     }
 
-    Card(
+    val ringColor = when {
+        healthyPercentage >= 70 -> StatusHealthy
+        healthyPercentage >= 40 -> HarvestAmber
+        else -> StatusSevere
+    }
+
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shadowElevation = 2.dp
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp)
-        ) {
+        Column(modifier = Modifier.padding(18.dp)) {
             Text(
-                text = "Disease Detection Insights",
+                text = "Crop Health Insights",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(bottom = 16.dp)
+                color = MaterialTheme.colorScheme.onSurface
             )
-            
+            Spacer(modifier = Modifier.height(14.dp))
+
             if (totalScans > 0) {
-                // Health Status Card
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
-                    )
+                // Overall Health Score with Canvas Ring
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Overall Health Status",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "$healthyCount of $totalScans scans healthy",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                            )
-                        }
-                        
-                        Box(
-                            modifier = Modifier
-                                .size(64.dp)
-                                .background(
-                                    color = when {
-                                        healthyPercentage >= 70 -> MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
-                                        healthyPercentage >= 40 -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.2f)
-                                        else -> MaterialTheme.colorScheme.error.copy(alpha = 0.2f)
-                                    },
-                                    shape = CircleShape
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "$healthyPercentage%",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = when {
-                                    healthyPercentage >= 70 -> MaterialTheme.colorScheme.primary
-                                    healthyPercentage >= 40 -> MaterialTheme.colorScheme.secondary
-                                    else -> MaterialTheme.colorScheme.error
-                                }
-                            )
-                        }
-                    }
-                }
-                
-                Spacer(modifier = Modifier.height(12.dp))
-                
-                // Most Common Disease
-                if (mostCommonDisease != null && mostCommonDisease.value > 0) {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.3f)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Overall Health Score",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "$healthyCount of $totalScans scanned leaves healthy",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = Icons.Default.Warning,
+                                imageVector = Icons.AutoMirrored.Filled.TrendingUp,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(24.dp)
+                                tint = BotanicalEmerald,
+                                modifier = Modifier.size(16.dp)
                             )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column {
-                                Text(
-                                    text = "Most Detected Disease",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "${mostCommonDisease.key} (${mostCommonDisease.value} cases)",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                                )
-                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = trendText,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = BotanicalEmerald,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                     }
-                    
-                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    Box(
+                        modifier = Modifier.size(72.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val trackColor = MaterialTheme.colorScheme.outlineVariant
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val strokeWidth = 7.dp.toPx()
+                            drawArc(
+                                color = trackColor,
+                                startAngle = 0f,
+                                sweepAngle = 360f,
+                                useCenter = false,
+                                style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                            )
+                            drawArc(
+                                color = ringColor,
+                                startAngle = -90f,
+                                sweepAngle = 360f * animatedRatio,
+                                useCenter = false,
+                                style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                            )
+                        }
+                        Text(
+                            text = "$healthyPercentage%",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = ringColor
+                        )
+                    }
                 }
-                
-                // Recent Trend
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.3f)
-                    )
-                ) {
+
+                if (mostCommonDisease != null && mostCommonDisease.value > 0) {
+                    Spacer(modifier = Modifier.height(12.dp))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(16.dp),
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f))
+                            .padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = Icons.Default.TrendingUp,
+                            imageVector = Icons.Default.Warning,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.size(24.dp)
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(22.dp)
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
                             Text(
-                                text = "Recent Trend",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
+                                text = "Most Frequent Detection",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = trendText,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                                text = "${mostCommonDisease.key} (${mostCommonDisease.value} cases)",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                         }
                     }
                 }
-                
-                Spacer(modifier = Modifier.height(12.dp))
-                
-                // Disease Breakdown
+
                 if (diseaseCounts.size > 1) {
+                    Spacer(modifier = Modifier.height(16.dp))
                     Text(
                         text = "Detection Breakdown",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(vertical = 8.dp)
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
-                    
+                    Spacer(modifier = Modifier.height(10.dp))
+
                     diseaseCounts.entries.sortedByDescending { it.value }.forEach { entry ->
-                        val disease = entry.key
-                        val count = entry.value
-                        val percentage = (count.toFloat() / totalScans * 100).toInt()
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                        val ratio = entry.value.toFloat() / totalScans
+                        val percentage = (ratio * 100).toInt()
+                        val barColor = if (entry.key == "Healthy") StatusHealthy else MaterialTheme.colorScheme.primary
+                        Column(modifier = Modifier.padding(vertical = 5.dp)) {
                             Row(
-                                modifier = Modifier.weight(1f),
-                                verticalAlignment = Alignment.CenterVertically
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(8.dp)
-                                        .background(
-                                            color = if (disease == "Healthy") 
-                                                MaterialTheme.colorScheme.primary 
-                                            else 
-                                                MaterialTheme.colorScheme.error,
-                                            shape = CircleShape
-                                        )
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = disease,
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    text = entry.key,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
+                                Text(
+                                    text = "${entry.value} ($percentage%)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
-                            Text(
-                                text = "$count ($percentage%)",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            LinearProgressIndicator(
+                                progress = { ratio },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(50)),
+                                color = barColor,
+                                trackColor = MaterialTheme.colorScheme.surfaceVariant
                             )
                         }
                     }
                 }
             } else {
-                Box(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(200.dp),
-                    contentAlignment = Alignment.Center
+                        .padding(vertical = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Icon(
                             imageVector = Icons.Default.Analytics,
                             contentDescription = "No data",
-                            modifier = Modifier.size(64.dp),
-                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Text(
-                            "No scan data available yet.",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            "Start scanning to see insights!",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                            modifier = Modifier.size(28.dp),
+                            tint = MaterialTheme.colorScheme.primary
                         )
                     }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = "No scan insights yet",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Tap the scan orb below to diagnose your first tomato leaf.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
@@ -1047,6 +1241,19 @@ fun DiseaseDetailDialog(
     disease: TomatoDisease,
     onDismiss: () -> Unit
 ) {
+    val severityColor = when (disease.severity) {
+        DiseaseSeverity.LOW -> StatusHealthy
+        DiseaseSeverity.MEDIUM -> HarvestAmber
+        DiseaseSeverity.HIGH -> StatusModerate
+        DiseaseSeverity.CRITICAL -> StatusSevere
+    }
+    val severityText = when (disease.severity) {
+        DiseaseSeverity.LOW -> "Low Risk"
+        DiseaseSeverity.MEDIUM -> "Medium Risk"
+        DiseaseSeverity.HIGH -> "High Risk"
+        DiseaseSeverity.CRITICAL -> "Critical Risk"
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
@@ -1055,182 +1262,151 @@ fun DiseaseDetailDialog(
             usePlatformDefaultWidth = false
         )
     ) {
-        Card(
+        Surface(
             modifier = Modifier
-                .fillMaxWidth(0.95f)
-                .fillMaxHeight(0.9f),
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                .fillMaxWidth(0.94f)
+                .fillMaxHeight(0.88f),
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(24.dp)
             ) {
-                // Header with close button
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(210.dp)
                 ) {
-                    Text(
-                        text = disease.name,
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                    Image(
+                        painter = painterResource(id = disease.imageRes),
+                        contentDescription = "${disease.name} affected leaf",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
                     )
-
-                    IconButton(onClick = onDismiss) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color.Black.copy(alpha = 0.25f),
+                                        Color.Transparent,
+                                        Color.Black.copy(alpha = 0.70f)
+                                    )
+                                )
+                            )
+                    )
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(12.dp)
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.50f))
+                    ) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Close dialog",
-                            tint = MaterialTheme.colorScheme.onSurface
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(18.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = severityColor
+                        ) {
+                            Text(
+                                text = severityText,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = disease.name,
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Disease image
-                AsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current)
-                        .data(disease.imageUrl)
-                        .crossfade(true)
-                        .build(),
-                    contentDescription = "${disease.name} affected leaf",
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(200.dp)
-                        .clip(RoundedCornerShape(12.dp)),
-                    contentScale = ContentScale.Crop,
-                    placeholder = painterResource(android.R.drawable.ic_menu_gallery),
-                    error = painterResource(android.R.drawable.ic_menu_report_image)
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Severity badge
-                val severityColor = when (disease.severity) {
-                    DiseaseSeverity.LOW -> MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
-                    DiseaseSeverity.MEDIUM -> MaterialTheme.colorScheme.secondary
-                    DiseaseSeverity.HIGH -> MaterialTheme.colorScheme.tertiary
-                    DiseaseSeverity.CRITICAL -> MaterialTheme.colorScheme.error
-                }
-
-                val severityText = when (disease.severity) {
-                    DiseaseSeverity.LOW -> "Low Risk"
-                    DiseaseSeverity.MEDIUM -> "Medium Risk"
-                    DiseaseSeverity.HIGH -> "High Risk"
-                    DiseaseSeverity.CRITICAL -> "Critical"
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = severityColor.copy(alpha = 0.15f),
-                    modifier = Modifier.align(Alignment.Start)
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Text(
-                        text = severityText,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Medium,
-                        color = severityColor,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        text = disease.description,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                }
 
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Description
-                Text(
-                    text = disease.description,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
-                )
-
-                Spacer(modifier = Modifier.height(20.dp))
-
-                // Detailed Symptoms
-                DiseaseDetailSection(
-                    title = "Detailed Symptoms",
-                    items = disease.detailedSymptoms,
-                    icon = Icons.Default.Visibility
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Causes
-                DiseaseDetailSection(
-                    title = "Causes",
-                    items = disease.causes,
-                    icon = Icons.Default.Science
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Prevention
-                DiseaseDetailSection(
-                    title = "Prevention Methods",
-                    items = disease.prevention,
-                    icon = Icons.Default.Shield
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Treatment
-                DiseaseDetailSection(
-                    title = "Treatment Options",
-                    items = disease.treatment,
-                    icon = Icons.Default.LocalHospital
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Progression Stages
-                DiseaseDetailSection(
-                    title = "Disease Progression",
-                    items = disease.progressionStages,
-                    icon = Icons.Default.Timeline
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Optimal Conditions
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
+                    DiseaseDetailSection(
+                        title = "Detailed Symptoms",
+                        items = disease.detailedSymptoms,
+                        icon = Icons.Default.Visibility
                     )
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp)
+                    DiseaseDetailSection(
+                        title = "Causes",
+                        items = disease.causes,
+                        icon = Icons.Default.Science
+                    )
+                    DiseaseDetailSection(
+                        title = "Prevention Methods",
+                        items = disease.prevention,
+                        icon = Icons.Default.Shield
+                    )
+                    DiseaseDetailSection(
+                        title = "Treatment Options",
+                        items = disease.treatment,
+                        icon = Icons.Default.LocalHospital
+                    )
+                    DiseaseDetailSection(
+                        title = "Disease Progression",
+                        items = disease.progressionStages,
+                        icon = Icons.Default.Timeline
+                    )
+
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = BotanicalEmerald.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, BotanicalEmerald.copy(alpha = 0.25f))
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Eco,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.Eco,
+                                    contentDescription = null,
+                                    tint = BotanicalEmerald,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Optimal Growing Conditions",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                text = "Optimal Growing Conditions",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
+                                text = disease.optimalConditions,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        Text(
-                            text = disease.optimalConditions,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
-                        )
                     }
                 }
             }
@@ -1244,58 +1420,48 @@ fun DiseaseDetailSection(
     items: List<String>,
     icon: ImageVector
 ) {
-    Card(
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
-        )
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(19.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
             }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Column {
-                items.forEachIndexed { index, item ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        Text(
-                            text = "•",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(end = 8.dp, top = 2.dp)
-                        )
-                        Text(
-                            text = item,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    if (index < items.size - 1) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                    }
+            Spacer(modifier = Modifier.height(10.dp))
+            items.forEachIndexed { index, item ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Text(
+                        text = "•",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(end = 8.dp)
+                    )
+                    Text(
+                        text = item,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                if (index < items.size - 1) {
+                    Spacer(modifier = Modifier.height(6.dp))
                 }
             }
         }

@@ -1,15 +1,13 @@
 package com.ml.tomatoscan.viewmodels
 
 import android.app.Application
-import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import coil.ImageLoader
 import com.ml.tomatoscan.analysis.AnalysisPipeline
 import com.ml.tomatoscan.analysis.AnalysisPipelineImpl
-import com.ml.tomatoscan.data.FirebaseData
-import coil.ImageLoader
 import com.ml.tomatoscan.data.GeminiApi
 import com.ml.tomatoscan.data.HistoryRepository
 import com.ml.tomatoscan.data.ResultCacheImpl
@@ -31,11 +29,10 @@ import java.util.Date
 class TomatoScanViewModel(application: Application) : AndroidViewModel(application) {
 
     private val geminiApi = GeminiApi(application)
-    private val firebaseData = FirebaseData()
     private val historyRepository: HistoryRepository = HistoryRepository(application)
     
     // Initialize pipeline components lazily to avoid blocking app startup
-    private val leafDetector by lazy { 
+    private val leafDetectorLazy = lazy {
         try {
             YoloLeafDetector(application)
         } catch (e: Exception) {
@@ -43,8 +40,9 @@ class TomatoScanViewModel(application: Application) : AndroidViewModel(applicati
             throw e
         }
     }
-    
-    private val diseaseClassifier by lazy { 
+    private val leafDetector by leafDetectorLazy
+
+    private val diseaseClassifierLazy = lazy {
         try {
             TFLiteDiseaseClassifier(application)
         } catch (e: Exception) {
@@ -52,6 +50,7 @@ class TomatoScanViewModel(application: Application) : AndroidViewModel(applicati
             throw e
         }
     }
+    private val diseaseClassifier by diseaseClassifierLazy
     
     private val database by lazy { 
         com.ml.tomatoscan.data.database.TomatoScanDatabase.getDatabase(application)
@@ -304,58 +303,6 @@ class TomatoScanViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    private fun createMockAnalysisResult(): com.ml.tomatoscan.data.TomatoAnalysisResult {
-        val diseases = listOf("Healthy", "Early Blight", "Late Blight", "Septoria Leaf Spot", "Bacterial Spot")
-        val severities = listOf("Healthy", "Mild", "Moderate", "Severe")
-        val confidences = listOf(95.5f, 87.2f, 78.8f, 92.1f, 85.3f)
-        
-        val randomIndex = (0..4).random()
-        val disease = diseases[randomIndex]
-        val severity = if (disease == "Healthy") "Healthy" else severities[(1..3).random()]
-        
-        return com.ml.tomatoscan.data.TomatoAnalysisResult(
-            diseaseDetected = disease,
-            confidence = confidences[randomIndex],
-            severity = severity,
-            description = when (disease) {
-                "Healthy" -> "The tomato leaf appears healthy with no visible signs of disease. Good color and structure observed."
-                "Early Blight" -> "Dark spots with concentric rings visible on leaves, characteristic of Alternaria solani infection."
-                "Late Blight" -> "Water-soaked lesions with white fuzzy growth detected, indicating Phytophthora infestans."
-                "Septoria Leaf Spot" -> "Small circular spots with gray centers and dark borders observed on leaf surface."
-                "Bacterial Spot" -> "Small, dark, greasy spots with yellow halos detected, indicating bacterial infection."
-                else -> "Analysis completed successfully."
-            },
-            recommendations = when (disease) {
-                "Healthy" -> listOf("Continue current care routine", "Monitor regularly for changes", "Maintain good air circulation")
-                "Early Blight" -> listOf("Remove affected leaves immediately", "Improve air circulation", "Apply fungicide treatment")
-                "Late Blight" -> listOf("Isolate plant immediately", "Remove all infected material", "Apply copper-based fungicide")
-                "Septoria Leaf Spot" -> listOf("Remove affected leaves", "Avoid overhead watering", "Apply preventive fungicide")
-                "Bacterial Spot" -> listOf("Remove infected plant parts", "Avoid water splash", "Apply copper bactericide")
-                else -> listOf("Monitor plant closely", "Consult agricultural expert", "Follow best practices")
-            },
-            treatmentOptions = when (disease) {
-                "Healthy" -> listOf("No treatment needed", "Preventive care only", "Regular monitoring")
-                else -> listOf("Organic fungicide spray", "Copper-based treatment", "Systemic fungicide application")
-            },
-            preventionMeasures = listOf("Proper plant spacing", "Good air circulation", "Avoid overhead watering", "Regular inspection")
-        )
-    }
-
-    private fun createMockResult(imageUri: Uri): ScanResult {
-        // Create realistic mock results for testing
-        val qualities = listOf("Excellent", "Good", "Fair", "Poor", "Unripe")
-        val confidences = listOf(95.5f, 87.2f, 78.8f, 65.3f, 92.1f)
-        
-        val randomIndex = (0..4).random()
-        
-        return ScanResult(
-            imageUrl = imageUri.toString(),
-            quality = qualities[randomIndex],
-            confidence = confidences[randomIndex],
-            timestamp = Date().time
-        )
-    }
-
     fun clearAnalysisState() {
         _scanResult.value = null
         _analysisImageUri.value = null
@@ -397,6 +344,16 @@ class TomatoScanViewModel(application: Application) : AndroidViewModel(applicati
             } catch (e: Exception) {
                 android.util.Log.e("TomatoScanViewModel", "Failed to clear history", e)
             }
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        if (leafDetectorLazy.isInitialized()) {
+            leafDetector.close()
+        }
+        if (diseaseClassifierLazy.isInitialized()) {
+            diseaseClassifier.close()
         }
     }
 }

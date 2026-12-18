@@ -13,3 +13,8 @@
 .externalNativeBuild
 .cxx
 local.properties
+.kotlin/
+*.stackdump
+crash_log.txt
+*.jks
+*.keystore

@@ -83,9 +83,9 @@ class AnalysisPipelineIntegrationTest {
         val diseaseClasses = listOf(
             DiseaseClass.EARLY_BLIGHT,
             DiseaseClass.LATE_BLIGHT,
-            DiseaseClass.LEAF_MOLD,
+            DiseaseClass.TOMATO_MOSAIC_VIRUS,
             DiseaseClass.SEPTORIA_LEAF_SPOT,
-            DiseaseClass.BACTERIAL_SPECK,
+            DiseaseClass.BACTERIAL_SPOT,
             DiseaseClass.HEALTHY,
             DiseaseClass.UNCERTAIN
         )
@@ -221,7 +221,7 @@ class AnalysisPipelineIntegrationTest {
      */
     @Test
     fun testPipelinePerformance() = runBlocking {
-        val testImage = createTestImage(DiseaseClass.LEAF_MOLD)
+        val testImage = createTestImage(DiseaseClass.TOMATO_MOSAIC_VIRUS)
         
         val result = pipeline.analyze(testImage)
         
@@ -248,9 +248,9 @@ class AnalysisPipelineIntegrationTest {
         val color = when (diseaseClass) {
             DiseaseClass.EARLY_BLIGHT -> android.graphics.Color.rgb(139, 69, 19)
             DiseaseClass.LATE_BLIGHT -> android.graphics.Color.rgb(105, 105, 105)
-            DiseaseClass.LEAF_MOLD -> android.graphics.Color.rgb(85, 107, 47)
+            DiseaseClass.TOMATO_MOSAIC_VIRUS -> android.graphics.Color.rgb(85, 107, 47)
             DiseaseClass.SEPTORIA_LEAF_SPOT -> android.graphics.Color.rgb(160, 82, 45)
-            DiseaseClass.BACTERIAL_SPECK -> android.graphics.Color.rgb(128, 128, 0)
+            DiseaseClass.BACTERIAL_SPOT -> android.graphics.Color.rgb(128, 128, 0)
             DiseaseClass.HEALTHY -> android.graphics.Color.rgb(34, 139, 34)
             DiseaseClass.UNCERTAIN -> android.graphics.Color.rgb(128, 128, 128)
         }

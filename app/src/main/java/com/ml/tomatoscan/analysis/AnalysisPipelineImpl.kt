@@ -132,12 +132,14 @@ class AnalysisPipelineImpl(
                 Log.d(TAG, "Gemini pre-validation skipped (disabled or unavailable)")
             }
             
-            // Stage 1: YOLOv11 leaf detection and cropping
+            // Stage 1: YOLOv11 leaf detection and cropping (single inference pass)
             Log.d(TAG, "Stage 1: Detecting and cropping leaf...")
             val detectionStartTime = System.currentTimeMillis()
             
-            val croppedLeaf = leafDetector.cropLeaf(inputImage)
-            if (croppedLeaf == null) {
+            val detections = leafDetector.detectLeaves(inputImage)
+            val detectionResult = detections.firstOrNull()
+            val croppedLeaf = detectionResult?.croppedBitmap
+            if (detectionResult == null || croppedLeaf == null) {
                 val error = AnalysisError.NoLeafDetected()
                 AnalysisErrorHandler.logError(error, mapOf(
                     "stage" to "leaf_detection",
@@ -152,21 +154,17 @@ class AnalysisPipelineImpl(
                 )
             }
             
-            // Get the detection result for metadata
-            val detections = leafDetector.detectLeaves(inputImage)
-            val detectionResult = detections.firstOrNull()
-            
             val detectionTime = System.currentTimeMillis() - detectionStartTime
-            Log.d(TAG, "Leaf detected and cropped in ${detectionTime}ms, confidence: ${detectionResult?.confidence}")
+            Log.d(TAG, "Leaf detected and cropped in ${detectionTime}ms, confidence: ${detectionResult.confidence}")
             
             // Validate that the detected object is actually a tomato leaf
             // The YOLO model is trained ONLY on tomato leaves, so low confidence means it's not a tomato leaf
-            if (detectionResult == null || detectionResult.confidence < 0.6f) {
+            if (detectionResult.confidence < 0.6f) {
                 val error = AnalysisError.NoLeafDetected()
                 AnalysisErrorHandler.logError(error, mapOf(
                     "stage" to "leaf_validation",
                     "reason" to "Not a tomato leaf - detection confidence too low",
-                    "confidence" to (detectionResult?.confidence ?: 0f),
+                    "confidence" to detectionResult.confidence,
                     "threshold" to 0.6f,
                     "imageWidth" to inputImage.width,
                     "imageHeight" to inputImage.height
@@ -289,21 +287,6 @@ class AnalysisPipelineImpl(
                 ModelPerformanceMonitor.logStatistics()
             }
             
-            // Ensure we have a valid detection result before returning success
-            if (detectionResult == null) {
-                val error = AnalysisError.NoLeafDetected()
-                AnalysisErrorHandler.logError(error, mapOf(
-                    "stage" to "final_validation",
-                    "reason" to "Detection result is null despite successful crop"
-                ))
-                ModelPerformanceMonitor.recordFailure()
-                return@withContext AnalysisResult.failure(
-                    error = error,
-                    processingTimeMs = totalProcessingTime,
-                    classificationResult = finalClassificationResult
-                )
-            }
-            
             AnalysisResult.success(
                 detectionResult = detectionResult,
                 classificationResult = finalClassificationResult,
@@ -363,10 +346,12 @@ class AnalysisPipelineImpl(
                 )
             }
             
-            // Stage 2: YOLOv11 leaf detection and cropping
+            // Stage 2: YOLOv11 leaf detection and cropping (single inference pass)
             Log.d(TAG, "Stage 1: Detecting and cropping leaf...")
-            val croppedLeaf = leafDetector.cropLeaf(inputImage)
-            if (croppedLeaf == null) {
+            val detections = leafDetector.detectLeaves(inputImage)
+            val detectionResult = detections.firstOrNull()
+            val croppedLeaf = detectionResult?.croppedBitmap
+            if (detectionResult == null || croppedLeaf == null) {
                 val error = AnalysisError.NoLeafDetected()
                 AnalysisErrorHandler.logError(error, mapOf(
                     "stage" to "leaf_detection",
@@ -380,9 +365,6 @@ class AnalysisPipelineImpl(
                     processingTimeMs = processingTime
                 )
             }
-            
-            val detections = leafDetector.detectLeaves(inputImage)
-            val detectionResult = detections.firstOrNull()
             
             // Stage 3: Extract disease classification from YOLO output
             Log.d(TAG, "Stage 2: Extracting disease classification from detection...")
@@ -421,21 +403,6 @@ class AnalysisPipelineImpl(
             
             val totalProcessingTime = System.currentTimeMillis() - startTime
             Log.d(TAG, "Fallback analysis pipeline completed in ${totalProcessingTime}ms")
-            
-            // Ensure we have a valid detection result before returning success
-            if (detectionResult == null) {
-                val error = AnalysisError.NoLeafDetected()
-                AnalysisErrorHandler.logError(error, mapOf(
-                    "stage" to "final_validation",
-                    "mode" to "fallback",
-                    "reason" to "Detection result is null despite successful crop"
-                ))
-                return@withContext AnalysisResult.failure(
-                    error = error,
-                    processingTimeMs = totalProcessingTime,
-                    classificationResult = classificationResult
-                )
-            }
             
             AnalysisResult.success(
                 detectionResult = detectionResult,

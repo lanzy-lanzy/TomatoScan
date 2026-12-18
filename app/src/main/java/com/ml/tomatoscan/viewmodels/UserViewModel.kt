@@ -19,7 +19,7 @@ class UserViewModel(application: Application) : ViewModel() {
     private val KEY_USER_NAME = "user_name"
     private val KEY_USER_PICTURE = "user_profile_picture_uri"
     private val KEY_THEME_MODE = "theme_mode" // system | light | dark
-    private val KEY_APP_LANGUAGE = "app_language" // system | en | it
+    private val KEY_APP_LANGUAGE = "app_language" // system | en | tl | ceb
     private val KEY_GEMINI_PRE_VALIDATION = "gemini_pre_validation" // true | false
 
     // User name

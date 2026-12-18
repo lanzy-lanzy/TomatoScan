@@ -201,7 +201,7 @@ fun ScanResultDetails(scanResult: ScanResult?) {
         )
         Spacer(modifier = Modifier.height(22.dp))
         // --- Tomato Gradient Divider ---
-        androidx.compose.material3.Divider(
+        androidx.compose.material3.HorizontalDivider(
             color = Color(0xFFD32F2F).copy(alpha = 0.35f),
             thickness = 2.dp,
             modifier = Modifier.padding(vertical = 6.dp, horizontal = 32.dp)
@@ -232,6 +232,7 @@ fun ScanResultDetails(scanResult: ScanResult?) {
                 cardColor = MaterialTheme.colorScheme.surfaceVariant
             )
         }
+        Spacer(modifier = Modifier.height(120.dp))
     }
 }
 
