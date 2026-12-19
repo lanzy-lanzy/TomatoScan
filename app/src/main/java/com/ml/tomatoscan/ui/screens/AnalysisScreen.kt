@@ -2,13 +2,19 @@ package com.ml.tomatoscan.ui.screens
 
 import android.Manifest
 import android.content.pm.PackageManager
-import android.graphics.ImageDecoder
+import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
-import android.os.Build
-import android.provider.MediaStore
-import android.speech.tts.TextToSpeech
 import android.util.Log
 import android.widget.Toast
+import coil.compose.AsyncImage
+import coil.imageLoader
+import coil.request.CachePolicy
+import coil.request.ImageRequest
+import coil.request.SuccessResult
+import coil.size.Precision
+import coil.size.Scale
+import com.ml.tomatoscan.R
+import kotlinx.coroutines.CancellationException
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.LinearEasing
@@ -19,7 +25,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -72,7 +77,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -83,8 +87,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ml.tomatoscan.ui.screens.analysis.ActionButtons
 import com.ml.tomatoscan.ui.screens.analysis.AnalysisContent
 import com.ml.tomatoscan.ui.screens.analysis.CameraPreview
+import com.ml.tomatoscan.ui.screens.analysis.rememberScanSpeech
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalConfiguration
 import com.ml.tomatoscan.viewmodels.TomatoScanViewModel
-import java.util.Locale
 
 private val UriSaver = Saver<Uri?, String>(
     save = { it?.toString() ?: "" },
@@ -105,6 +111,34 @@ fun AnalysisScreen(
     val aiProviderStatus by viewModel.aiProviderStatus.collectAsState()
     var showCameraPreview by rememberSaveable { mutableStateOf(false) }
     var imageFromCamera by rememberSaveable { mutableStateOf(false) }
+    var preparingUri by remember { mutableStateOf<Uri?>(null) }
+
+    LaunchedEffect(preparingUri, imageUri) {
+        val uri = preparingUri ?: return@LaunchedEffect
+        if (uri != imageUri) {
+            preparingUri = null
+            return@LaunchedEffect
+        }
+        try {
+            val request = ImageRequest.Builder(context).data(uri)
+                .size(1600).scale(Scale.FIT).precision(Precision.INEXACT)
+                .memoryCachePolicy(CachePolicy.DISABLED).allowHardware(false).build()
+            val response = context.imageLoader.execute(request)
+            val bitmap = ((response as? SuccessResult)?.drawable as? BitmapDrawable)?.bitmap
+            if (bitmap != null) {
+                viewModel.analyzeImage(bitmap, uri)
+            } else {
+                Toast.makeText(context, R.string.scan_photo_open_failed, Toast.LENGTH_LONG).show()
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Log.w("AnalysisScreen", "Unable to prepare the selected photo", error)
+            Toast.makeText(context, R.string.scan_photo_open_failed, Toast.LENGTH_LONG).show()
+        } finally {
+            if (preparingUri == uri) preparingUri = null
+        }
+    }
 
     LaunchedEffect(showCameraPreview) {
         onCameraVisibilityChanged(showCameraPreview)
@@ -116,27 +150,16 @@ fun AnalysisScreen(
         }
     }
 
-    val textToSpeech = remember(context) {
-        var tts: TextToSpeech? = null
-        tts = TextToSpeech(context) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                tts?.language = Locale.US
-            }
-        }
-        tts
-    }
+    val speech = rememberScanSpeech(context, LocalConfiguration.current.locales[0])
+    var spokenTimestamp by rememberSaveable { mutableStateOf<Long?>(null) }
 
-    DisposableEffect(Unit) {
-        onDispose {
-            textToSpeech?.stop()
-            textToSpeech?.shutdown()
-        }
-    }
-
-    LaunchedEffect(scanResult) {
-        scanResult?.let {
-            val textToSpeak = "Analysis complete. Detected ${it.diseaseDetected.ifBlank { it.quality }} with ${it.formattedConfidence} confidence."
-            textToSpeech?.speak(textToSpeak, TextToSpeech.QUEUE_FLUSH, null, null)
+    LaunchedEffect(scanResult, showCameraPreview, speech.ready, isLoading) {
+        val result = scanResult
+        if (result == null || showCameraPreview || isLoading) {
+            speech.stop()
+        } else if (speech.ready && result.timestamp != spokenTimestamp) {
+            spokenTimestamp = result.timestamp
+            speech.speak(result)
         }
     }
 
@@ -217,7 +240,7 @@ fun AnalysisScreen(
                         color = Color.White
                     )
                     Text(
-                        text = "AI Provider: ${aiProviderStatus.activeProvider.displayName}",
+                        text = "Report provider: ${aiProviderStatus.activeProvider.displayName}",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White.copy(alpha = 0.86f)
                     )
@@ -254,7 +277,7 @@ fun AnalysisScreen(
             } else {
                 val currentUri = imageUri
                 when {
-                    isLoading -> {
+                    isLoading || preparingUri != null -> {
                         currentUri?.let { AnalysisInProgressScreen(uri = it) }
                     }
                     scanResult != null -> {
@@ -264,6 +287,20 @@ fun AnalysisScreen(
                                 imageUri = it,
                                 onAnalyzeAnother = {
                                     viewModel.clearAnalysisState()
+                                },
+                                speechActions = {
+                                    val result = scanResult
+                                    if (speech.ready && result != null) {
+                                        FilledTonalButton(onClick = {
+                                            if (speech.speaking) speech.stop() else speech.speak(result)
+                                        }) {
+                                            Text(stringResource(if (speech.speaking) R.string.scan_voice_stop else R.string.scan_voice_listen))
+                                        }
+                                    } else if (speech.unavailable) {
+                                        Text(stringResource(R.string.scan_voice_unavailable),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
                                 }
                             )
                         }
@@ -273,19 +310,7 @@ fun AnalysisScreen(
                         ImagePreview(
                             uri = currentUri,
                             fromCamera = imageFromCamera,
-                            onAnalyze = {
-                                val bitmap = if (Build.VERSION.SDK_INT < 28) {
-                                    @Suppress("DEPRECATION")
-                                    MediaStore.Images.Media.getBitmap(context.contentResolver, currentUri)
-                                } else {
-                                    val source = ImageDecoder.createSource(context.contentResolver, currentUri)
-                                    // Force software bitmap to avoid HARDWARE config issues
-                                    ImageDecoder.decodeBitmap(source) { decoder, _, _ ->
-                                        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                                    }
-                                }
-                                viewModel.analyzeImage(bitmap, currentUri)
-                            },
+                            onAnalyze = { preparingUri = currentUri },
                             onRetake = {
                                 viewModel.setAnalysisImageUri(null)
                                 if (imageFromCamera) {
@@ -375,27 +400,14 @@ private fun ImagePreview(
     onAnalyze: () -> Unit,
     onRetake: () -> Unit
 ) {
-    val context = LocalContext.current
-    val bitmap = remember(uri) {
-        if (Build.VERSION.SDK_INT < 28) {
-            @Suppress("DEPRECATION")
-            MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
-        } else {
-            val source = ImageDecoder.createSource(context.contentResolver, uri)
-            // Force software bitmap for display
-            ImageDecoder.decodeBitmap(source) { decoder, _, _ ->
-                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            }
-        }
-    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
     ) {
-        Image(
-            bitmap = bitmap.asImageBitmap(),
+        AsyncImage(
+            model = uri,
             contentDescription = "Captured Image Preview",
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Fit
@@ -473,19 +485,6 @@ private fun ImagePreview(
 
 @Composable
 private fun AnalysisInProgressScreen(uri: Uri) {
-    val context = LocalContext.current
-    val bitmap = remember(uri) {
-        if (Build.VERSION.SDK_INT < 28) {
-            @Suppress("DEPRECATION")
-            MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
-        } else {
-            val source = ImageDecoder.createSource(context.contentResolver, uri)
-            // Force software bitmap for display
-            ImageDecoder.decodeBitmap(source) { decoder, _, _ ->
-                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            }
-        }
-    }
 
     val infiniteTransition = rememberInfiniteTransition(label = "scanner")
     val scanPosition by infiniteTransition.animateFloat(
@@ -500,8 +499,8 @@ private fun AnalysisInProgressScreen(uri: Uri) {
     val primaryColor = MaterialTheme.colorScheme.primary
 
     Box(modifier = Modifier.fillMaxSize()) {
-        Image(
-            bitmap = bitmap.asImageBitmap(),
+        AsyncImage(
+            model = uri,
             contentDescription = "Analyzing Image",
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Crop
