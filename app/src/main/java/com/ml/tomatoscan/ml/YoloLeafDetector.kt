@@ -89,8 +89,13 @@ class YoloLeafDetector(private val context: Context) : LeafDetector {
         
         try {
             // Preprocess image to 640x640
-            val preprocessedBitmap = preprocessForDetection(bitmap)
-            val inputBuffer = bitmapToByteBuffer(preprocessedBitmap)
+            val transform = LetterboxTransform.create(bitmap.width, bitmap.height, inputSize)
+            val preprocessedBitmap = preprocessForDetection(bitmap, transform)
+            val inputBuffer = try {
+                bitmapToByteBuffer(preprocessedBitmap)
+            } finally {
+                if (preprocessedBitmap !== bitmap) preprocessedBitmap.recycle()
+            }
             
             // Prepare output buffer
             // YOLOv11 output format: [1, num_classes+4, num_detections] 
@@ -112,7 +117,7 @@ class YoloLeafDetector(private val context: Context) : LeafDetector {
             ModelPerformanceMonitor.recordDetectionTime(inferenceTime)
             
             // Parse detections (transpose the output)
-            val detections = parseDetectionsTransposed(outputBuffer[0], bitmap)
+            val detections = parseDetectionsTransposed(outputBuffer[0], bitmap, transform)
             
             // Apply Non-Maximum Suppression
             val filteredDetections = applyNMS(detections)
@@ -148,24 +153,16 @@ class YoloLeafDetector(private val context: Context) : LeafDetector {
      * letterbox resizing (640x640 with neutral gray 114 padding, matching Ultralytics YOLO).
      * Prevents squashing non-square photos so leaf lesions keep true geometry.
      */
-    private fun preprocessForDetection(bitmap: Bitmap): Bitmap {
+    private fun preprocessForDetection(bitmap: Bitmap, transform: LetterboxTransform): Bitmap {
         if (bitmap.width == inputSize && bitmap.height == inputSize) {
             return bitmap
         }
-        val scale = min(
-            inputSize.toFloat() / bitmap.width.toFloat(),
-            inputSize.toFloat() / bitmap.height.toFloat()
-        )
-        val scaledW = (bitmap.width * scale).toInt().coerceAtLeast(1)
-        val scaledH = (bitmap.height * scale).toInt().coerceAtLeast(1)
-        val scaled = Bitmap.createScaledBitmap(bitmap, scaledW, scaledH, true)
+        val scaled = Bitmap.createScaledBitmap(bitmap, transform.scaledWidth, transform.scaledHeight, true)
 
         val letterboxed = Bitmap.createBitmap(inputSize, inputSize, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(letterboxed)
         canvas.drawColor(Color.rgb(114, 114, 114))
-        val dx = (inputSize - scaledW) / 2f
-        val dy = (inputSize - scaledH) / 2f
-        canvas.drawBitmap(scaled, dx, dy, Paint(Paint.FILTER_BITMAP_FLAG))
+        canvas.drawBitmap(scaled, transform.offsetX, transform.offsetY, Paint(Paint.FILTER_BITMAP_FLAG))
         if (scaled !== bitmap) {
             scaled.recycle()
         }
@@ -217,7 +214,8 @@ class YoloLeafDetector(private val context: Context) : LeafDetector {
      */
     private fun parseDetectionsTransposed(
         output: Array<FloatArray>,
-        originalBitmap: Bitmap
+        originalBitmap: Bitmap,
+        transform: LetterboxTransform
     ): List<DetectionResult> {
         val detections = mutableListOf<DetectionResult>()
         
@@ -229,13 +227,6 @@ class YoloLeafDetector(private val context: Context) : LeafDetector {
         
         // Iterate through each detection
         for (i in 0 until numDetections) {
-            // Extract bounding box coordinates
-            // YOLOv11 outputs [x1, y1, x2, y2] format (corner coordinates), not center format
-            val x1 = output[0][i]
-            val y1 = output[1][i]
-            val x2 = output[2][i]
-            val y2 = output[3][i]
-            
             // Get class scores (indices 4 onwards)
             // Find the class with highest confidence
             var confidence = 0f
@@ -274,10 +265,10 @@ class YoloLeafDetector(private val context: Context) : LeafDetector {
             val cy = rawCy * scale
             val w = rawW * scale
             val h = rawH * scale
-            val left = (cx - w / 2f).coerceIn(0f, 1f)
-            val top = (cy - h / 2f).coerceIn(0f, 1f)
-            val right = (cx + w / 2f).coerceIn(0f, 1f)
-            val bottom = (cy + h / 2f).coerceIn(0f, 1f)
+            val box = transform.toSourceBox(
+                cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f
+            ) ?: continue
+            val (left, top, right, bottom) = box
             
             // Extract class probabilities (indices 4-9 are disease classes)
             val classProbabilities = mutableMapOf<Int, Float>()
