@@ -26,5 +26,6 @@ data class DiagnosticReport(
     val fullReport: String,
     val isUncertain: Boolean = false,
     val timestamp: Long = System.currentTimeMillis(),
-    val modelVersion: String = "1.0.0"
+    val modelVersion: String = "1.0.0",
+    val aiProvider: String = "On-Device YOLOv11"
 ) : Parcelable

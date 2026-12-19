@@ -2,16 +2,22 @@ package com.ml.tomatoscan.viewmodels
 
 import android.app.Application
 import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.ml.tomatoscan.ai.LlamaConfig
+import com.ml.tomatoscan.security.CredentialStore
+import com.ml.tomatoscan.security.SecureCredentialManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
-import android.net.Uri
-
-class UserViewModel(application: Application) : ViewModel() {
+class UserViewModel(
+    application: Application,
+    private val credentialStore: CredentialStore = SecureCredentialManager(application),
+    private val llamaConfig: LlamaConfig = LlamaConfig(application)
+) : ViewModel() {
 
     private val sharedPreferences = application.getSharedPreferences("user_prefs", Context.MODE_PRIVATE)
 
@@ -20,10 +26,9 @@ class UserViewModel(application: Application) : ViewModel() {
     private val KEY_USER_PICTURE = "user_profile_picture_uri"
     private val KEY_THEME_MODE = "theme_mode" // system | light | dark
     private val KEY_APP_LANGUAGE = "app_language" // system | en | tl | ceb
-    private val KEY_GEMINI_PRE_VALIDATION = "gemini_pre_validation" // true | false
 
     // User name
-    private val _userName = MutableStateFlow("Gerlan") // Default name
+    private val _userName = MutableStateFlow("Gerlan")
     val userName: StateFlow<String> = _userName
 
     // Profile picture
@@ -38,16 +43,26 @@ class UserViewModel(application: Application) : ViewModel() {
     private val _appLanguage = MutableStateFlow("system")
     val appLanguage: StateFlow<String> = _appLanguage
 
-    // Gemini pre-validation
-    private val _geminiPreValidationEnabled = MutableStateFlow(true) // Default enabled
-    val geminiPreValidationEnabled: StateFlow<Boolean> = _geminiPreValidationEnabled
+    // Gemini configuration (derived automatically from secure API key presence — no manual toggle)
+    private val _isGeminiConfigured = MutableStateFlow(false)
+    val isGeminiConfigured: StateFlow<Boolean> = _isGeminiConfigured
+
+    private val _geminiKeyStatus = MutableStateFlow(credentialStore.getMaskedKeyStatus())
+    val geminiKeyStatus: StateFlow<String> = _geminiKeyStatus
+
+    // Local Llama configuration
+    private val _llamaEndpointUrl = MutableStateFlow(llamaConfig.getEndpointUrl())
+    val llamaEndpointUrl: StateFlow<String> = _llamaEndpointUrl
+
+    private val _llamaModelName = MutableStateFlow(llamaConfig.getPreferredModel())
+    val llamaModelName: StateFlow<String> = _llamaModelName
 
     init {
         loadUserName()
         loadUserProfilePictureUri()
         loadThemeMode()
         loadAppLanguage()
-        loadGeminiPreValidation()
+        refreshCredentialState()
     }
 
     private fun loadUserName() {
@@ -66,8 +81,39 @@ class UserViewModel(application: Application) : ViewModel() {
         _appLanguage.value = sharedPreferences.getString(KEY_APP_LANGUAGE, "system") ?: "system"
     }
 
-    private fun loadGeminiPreValidation() {
-        _geminiPreValidationEnabled.value = sharedPreferences.getBoolean(KEY_GEMINI_PRE_VALIDATION, true)
+    fun refreshCredentialState() {
+        val configured = credentialStore.hasGeminiApiKey()
+        _isGeminiConfigured.value = configured
+        _geminiKeyStatus.value = credentialStore.getMaskedKeyStatus()
+    }
+
+    /**
+     * Encrypts and stores the Gemini API key in Android Keystore-backed storage.
+     * Passing a blank key clears the stored credential and automatically disables Gemini.
+     */
+    fun saveGeminiApiKey(rawKey: String): Result<Unit> {
+        return try {
+            credentialStore.saveGeminiApiKey(rawKey)
+            refreshCredentialState()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Removes the stored Gemini API key and automatically disables Gemini integration.
+     */
+    fun clearGeminiApiKey() {
+        credentialStore.clearGeminiApiKey()
+        refreshCredentialState()
+    }
+
+    fun updateLlamaConfig(endpointUrl: String, modelName: String) {
+        llamaConfig.setEndpointUrl(endpointUrl)
+        llamaConfig.setPreferredModel(modelName)
+        _llamaEndpointUrl.value = llamaConfig.getEndpointUrl()
+        _llamaModelName.value = llamaConfig.getPreferredModel()
     }
 
     fun updateUserProfilePictureUri(uri: Uri?) {
@@ -119,28 +165,22 @@ class UserViewModel(application: Application) : ViewModel() {
         }
     }
 
-    fun updateGeminiPreValidation(enabled: Boolean) {
-        viewModelScope.launch {
-            _geminiPreValidationEnabled.value = enabled
-            with(sharedPreferences.edit()) {
-                putBoolean(KEY_GEMINI_PRE_VALIDATION, enabled)
-                apply()
-            }
-        }
-    }
-
     fun clearAllPreferences() {
         viewModelScope.launch {
             with(sharedPreferences.edit()) {
                 clear()
                 apply()
             }
+            credentialStore.clearGeminiApiKey()
+            llamaConfig.resetDefaults()
             // Reset to defaults
             _userName.value = "Gerlan"
             _userProfilePictureUri.value = null
             _themeMode.value = "system"
             _appLanguage.value = "system"
-            _geminiPreValidationEnabled.value = true
+            _llamaEndpointUrl.value = llamaConfig.getEndpointUrl()
+            _llamaModelName.value = llamaConfig.getPreferredModel()
+            refreshCredentialState()
         }
     }
 }

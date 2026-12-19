@@ -24,10 +24,14 @@ import android.net.Uri
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
+import com.ml.tomatoscan.ai.AiProviderStatus
+import com.ml.tomatoscan.ai.AiProviderType
+import com.ml.tomatoscan.viewmodels.TomatoScanViewModel
 import com.ml.tomatoscan.viewmodels.UserViewModel
 import com.ml.tomatoscan.viewmodels.UserViewModelFactory
 import com.ml.tomatoscan.data.HistoryRepository
@@ -47,7 +51,8 @@ import kotlinx.coroutines.withContext
 @Composable
 fun SettingsScreen(
     navController: NavController,
-    userViewModel: UserViewModel
+    userViewModel: UserViewModel,
+    scanViewModel: TomatoScanViewModel? = null
 ) {
     var showAboutDialog by remember { mutableStateOf(false) }
     var showThemeDialog by remember { mutableStateOf(false) }
@@ -55,13 +60,25 @@ fun SettingsScreen(
     var showNameDialog by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
+    var showGeminiKeyDialog by remember { mutableStateOf(false) }
+    var showLlamaConfigDialog by remember { mutableStateOf(false) }
     var exportMessage by remember { mutableStateOf("") }
     val userName by userViewModel.userName.collectAsState()
     val themeMode by userViewModel.themeMode.collectAsState()
     val appLanguage by userViewModel.appLanguage.collectAsState()
-    val geminiPreValidationEnabled by userViewModel.geminiPreValidationEnabled.collectAsState()
+    val isGeminiConfigured by userViewModel.isGeminiConfigured.collectAsState()
+    val geminiKeyStatus by userViewModel.geminiKeyStatus.collectAsState()
+    val llamaEndpointUrl by userViewModel.llamaEndpointUrl.collectAsState()
+    val llamaModelName by userViewModel.llamaModelName.collectAsState()
+    val aiProviderStatus by (scanViewModel?.aiProviderStatus?.collectAsState()
+        ?: remember { mutableStateOf(AiProviderStatus()) })
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
+
+    LaunchedEffect(Unit) {
+        userViewModel.refreshCredentialState()
+        scanViewModel?.refreshAiProviderStatus()
+    }
 
     Column(
         modifier = Modifier
@@ -143,19 +160,44 @@ fun SettingsScreen(
                     )
                 )
 
-                // AI Features Section
+                // AI Providers & Security Section (auto-enabled based on API key; no redundant toggle)
                 SettingsSection(
-                    title = "AI Features",
+                    title = "AI Providers & Security",
                     items = listOf(
-                        SettingsItemWithToggle(
-                            icon = Icons.Default.AutoAwesome,
-                            title = "Gemini Pre-Validation",
-                            subtitle = if (geminiPreValidationEnabled) 
-                                "AI verifies tomato leaf before analysis (requires internet)" 
-                            else 
-                                "Disabled - faster but may analyze non-tomato images",
-                            isChecked = geminiPreValidationEnabled,
-                            onToggle = { userViewModel.updateGeminiPreValidation(it) }
+                        SettingsItem(
+                            icon = when {
+                                aiProviderStatus.geminiAuthError != null -> Icons.Default.Warning
+                                aiProviderStatus.activeProvider == AiProviderType.GEMINI -> Icons.Default.CloudDone
+                                aiProviderStatus.activeProvider == AiProviderType.LOCAL_LLAMA -> Icons.Default.Memory
+                                else -> Icons.Default.CloudOff
+                            },
+                            title = "Active Provider: ${aiProviderStatus.activeProvider.displayName}",
+                            subtitle = "${aiProviderStatus.statusMessage} (Tap to refresh)",
+                            textColor = if (aiProviderStatus.geminiAuthError != null) MaterialTheme.colorScheme.error else null,
+                            hasNavigation = false,
+                            onClick = { scanViewModel?.refreshAiProviderStatus() }
+                        ),
+                        SettingsItem(
+                            icon = Icons.Default.VpnKey,
+                            title = "Gemini API Key",
+                            subtitle = if (isGeminiConfigured) {
+                                "$geminiKeyStatus • Auto-enabled when online"
+                            } else {
+                                geminiKeyStatus
+                            },
+                            onClick = { showGeminiKeyDialog = true }
+                        ),
+                        SettingsItem(
+                            icon = Icons.Default.Memory,
+                            title = "Local Llama (Offline Fallback)",
+                            subtitle = buildString {
+                                append(aiProviderStatus.llamaStatusDetail)
+                                if (aiProviderStatus.hardwareSummary.isNotBlank()) {
+                                    append("\n")
+                                    append(aiProviderStatus.hardwareSummary)
+                                }
+                            },
+                            onClick = { showLlamaConfigDialog = true }
                         )
                     )
                 )
@@ -271,6 +313,41 @@ fun SettingsScreen(
         ExportResultDialog(
             message = exportMessage,
             onDismiss = { showExportDialog = false }
+        )
+    }
+
+    if (showGeminiKeyDialog) {
+        GeminiApiKeyDialog(
+            isConfigured = isGeminiConfigured,
+            authError = aiProviderStatus.geminiAuthError,
+            onSave = { rawKey ->
+                val result = userViewModel.saveGeminiApiKey(rawKey)
+                if (result.isSuccess) {
+                    scanViewModel?.onAiCredentialsUpdated()
+                    showGeminiKeyDialog = false
+                }
+                result.exceptionOrNull()?.message
+            },
+            onClear = {
+                userViewModel.clearGeminiApiKey()
+                scanViewModel?.onAiCredentialsUpdated()
+                showGeminiKeyDialog = false
+            },
+            onDismiss = { showGeminiKeyDialog = false }
+        )
+    }
+
+    if (showLlamaConfigDialog) {
+        LocalLlamaConfigDialog(
+            currentEndpoint = llamaEndpointUrl,
+            currentModel = llamaModelName,
+            hardwareSummary = aiProviderStatus.hardwareSummary,
+            onSave = { endpoint, model ->
+                userViewModel.updateLlamaConfig(endpoint, model)
+                scanViewModel?.refreshAiProviderStatus()
+                showLlamaConfigDialog = false
+            },
+            onDismiss = { showLlamaConfigDialog = false }
         )
     }
 }
@@ -669,6 +746,145 @@ fun ExportResultDialog(message: String, onDismiss: () -> Unit) {
         text = { Text(message) },
         confirmButton = {
             TextButton(onClick = onDismiss) { Text("Close") }
+        }
+    )
+}
+
+@Composable
+fun GeminiApiKeyDialog(
+    isConfigured: Boolean,
+    authError: String?,
+    onSave: (String) -> String?,
+    onClear: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var apiKeyInput by remember { mutableStateOf("") }
+    var validationError by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Default.VpnKey, contentDescription = "Gemini API Key") },
+        title = { Text("Gemini API Key", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = if (isConfigured) {
+                        "A Gemini API key is encrypted in Android Keystore. Gemini is automatically enabled when online. Enter a new key to replace it, or remove it to disable Gemini."
+                    } else {
+                        "Enter your Google Gemini API key to automatically enable cloud AI validation and diagnostic reports. Your key is encrypted with AES-256-GCM in Android Keystore and never logged."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                if (!authError.isNullOrBlank()) {
+                    Text(
+                        text = authError,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+
+                OutlinedTextField(
+                    value = apiKeyInput,
+                    onValueChange = {
+                        apiKeyInput = it
+                        validationError = null
+                    },
+                    label = { Text(if (isConfigured) "New Gemini API Key" else "Gemini API Key") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    isError = validationError != null,
+                    supportingText = validationError?.let { err -> { Text(err) } },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (isConfigured) {
+                    TextButton(
+                        onClick = onClear,
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                    ) {
+                        Text("Remove Key")
+                    }
+                }
+                Button(
+                    onClick = {
+                        validationError = onSave(apiKeyInput)
+                    },
+                    enabled = apiKeyInput.isNotBlank()
+                ) {
+                    Text("Save")
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+@Composable
+fun LocalLlamaConfigDialog(
+    currentEndpoint: String,
+    currentModel: String,
+    hardwareSummary: String,
+    onSave: (String, String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var endpoint by remember { mutableStateOf(currentEndpoint) }
+    var modelName by remember { mutableStateOf(currentModel) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Default.Memory, contentDescription = "Local Llama Configuration") },
+        title = { Text("Local Llama (Offline Fallback)", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "When offline or when Gemini is temporarily unreachable, TomatoScan automatically switches to a local Llama runtime (Ollama or llama.cpp server on 127.0.0.1). Large models are never downloaded automatically.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (hardwareSummary.isNotBlank()) {
+                    Text(
+                        text = "Device Hardware: $hardwareSummary",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                OutlinedTextField(
+                    value = endpoint,
+                    onValueChange = { endpoint = it },
+                    label = { Text("Local Runtime URL (127.0.0.1)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = modelName,
+                    onValueChange = { modelName = it },
+                    label = { Text("Preferred Local Model") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(endpoint, modelName) },
+                enabled = endpoint.isNotBlank() && modelName.isNotBlank()
+            ) {
+                Text("Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
         }
     )
 }

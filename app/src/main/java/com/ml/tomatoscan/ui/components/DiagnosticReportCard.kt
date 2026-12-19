@@ -91,7 +91,7 @@ fun DiagnosticReportCard(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "On-device YOLOv11 TFLite Assessment",
+                        text = "AI Provider: ${diagnosticReport.aiProvider}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

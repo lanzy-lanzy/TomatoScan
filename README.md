@@ -28,6 +28,18 @@ Smallholder farmers and home growers often struggle to identify foliar tomato di
 
 ---
 
+## Technical Documentation (Evaluator Guide)
+
+For a complete technical evaluation of TomatoScan's architecture, development process, testing evidence, and system constraints, see:
+
+- **[System Architecture & Diagrams (`ARCHITECTURE.md`)](ARCHITECTURE.md)** — High-level system architecture, end-to-end data flow, AI provider fallback & recovery flow, security trust boundaries, and component matrix (Mermaid).
+- **[Development Methodology (`DEVELOPMENT_METHODOLOGY.md`)](DEVELOPMENT_METHODOLOGY.md)** — Verified iterative/feature-driven engineering practices, Git history evidence, security practices, and recommended future improvements.
+- **[Testing Strategy & Results (`TESTING_STRATEGY.md`)](TESTING_STRATEGY.md)** — Unit, integration, security, and fallback testing coverage with actual verified test execution results (30/30 JVM unit tests passing) and documented limitations.
+- **[System Constraints (`SYSTEM_CONSTRAINTS.md`)](SYSTEM_CONSTRAINTS.md)** — Hardware, network, software, security, and performance constraints.
+- **[Additional Portfolio Docs (`docs/`)](docs/TECHNICAL_EVALUATION.md)** — Detailed [security audit](docs/security/security-overview.md), [database design](docs/database/data-storage-design.md), [API integration](docs/api/api-integration.md), and [developer contributions](docs/DEVELOPER_CONTRIBUTIONS.md).
+
+---
+
 ## Features
 
 - **On-Device YOLOv11 Detection & 6-Class Classification**: Detects tomato leaves, applies Non-Maximum Suppression (`IoU = 0.45`), crops the leaf region, and classifies across 6 conditions in a single TFLite inference pass:
@@ -37,7 +49,7 @@ Smallholder farmers and home growers often struggle to identify foliar tomato di
   - `3`: **Septoria Leaf Spot** (*Septoria lycopersici*)
   - `4`: **Tomato Mosaic Virus** (TMV)
   - `5`: **Healthy**
-- **Optional Gemini AI Validation & Diagnostic Reports**: Pre-validates tomato foliage (user-toggleable in Settings), cross-checks YOLO predictions, and generates concise 3–5 sentence formal `DiagnosticReport` summaries with automatic offline fallback.
+- **Simplified Gemini AI + Offline Local Llama Fallback**: Automatically enables **Google Gemini (`gemini-2.5-pro`)** when a valid, non-empty API key is saved in **Settings** (encrypted at rest via **Android Keystore AES-256-GCM** — no redundant "Enable Gemini" toggle and no API keys embedded in compiled APKs). Automatically falls back to a **Local Llama runtime** (Ollama or llama.cpp on `127.0.0.1`) when offline or transiently unreachable, and to on-device YOLOv11 + `DiseaseKnowledgeBase` when no LLM provider is available. Auth/security errors are surfaced transparently and never masked as connectivity failures.
 - **Image Quality Gate & Perceptual-Hash Caching**: Rejects blurry, dark, or low-resolution images before inference (`ImageQualityValidator`) and caches reports in Room (`result_cache`) using 8×8 DCT perceptual hashing (`PerceptualHash`).
 - **Jetpack Compose UI**: Edge-to-edge Material 3 design with a custom floating `LiquidGlassBottomBar`, CameraX live capture, Gallery picker, Dashboard with Disease Field Guide, Scan History, Analytics charts (`MPAndroidChart`), and Settings.
 - **Localization, Theming & Accessibility**: English, Filipino (`values-tl`), and Cebuano (`values-ceb`) strings; System/Light/Dark themes; and `TextToSpeech` readout on scan completion.
@@ -146,10 +158,9 @@ TomatoScan/
 3. Configure `local.properties` in the project root (ignored by Git):
    ```properties
    sdk.dir=YOUR_ANDROID_SDK_PATH
-   gemini.api.key=YOUR_GEMINI_API_KEY
-   enable.gemini=true
    enable.caching=true
    ```
+   > **Security Note**: Gemini API keys are **never** embedded in `BuildConfig` or compiled into APKs. To enable Google Gemini, open **Settings → AI Providers & Security → Gemini API Key** inside the app; keys are encrypted locally using **Android Keystore (AES-256-GCM)**. Removing the key automatically disables Gemini.
 4. Ensure Gradle JDK in Android Studio is set to **JDK 17** and sync the project.
 
 See [docs/development/installation.md](docs/development/installation.md) for complete setup details.
@@ -182,32 +193,38 @@ See [docs/database/data-storage-design.md](docs/database/data-storage-design.md)
 
 ---
 
-## API Integration
+## API Integration & Offline AI Fallback
 
-When online and configured with `gemini.api.key`, `GeminiApi` calls **Google Gemini (`gemini-2.5-pro`)** using deterministic parameters (`temperature = 0.0`, `topK = 1`, `topP = 0.1`) for optional tomato-leaf pre-validation, classification cross-checking, and structured diagnostic report generation. All Gemini calls degrade gracefully to on-device YOLOv11 results when offline or on error.
+TomatoScan uses `AiProviderRouter` to manage diagnostic report generation across providers:
 
-See [docs/api/api-integration.md](docs/api/api-integration.md) for the full request-response sequence.
+1. **Primary — Google Gemini (`gemini-2.5-pro`)**: Automatically enabled when a user-configured API key is stored in `SecureCredentialManager` and internet connectivity is available. Uses deterministic sampling (`temperature = 0.0`, `topK = 1`, `topP = 0.1`), explicit 25-second timeouts, and bounded exponential-backoff retries on transient errors only.
+2. **Secondary — Local Llama (Offline)**: When offline or when Gemini encounters a transient connectivity/timeout/5xx error, automatically switches to a local loopback Llama runtime (`127.0.0.1` Ollama `/api/generate` or llama.cpp `/v1/chat/completions`) if installed. Large models are never downloaded automatically.
+3. **Graceful Degradation — On-Device YOLOv11 + Knowledge Base**: When neither Gemini nor Local Llama is available, displays a clear provider status message and generates a structured report from on-device YOLOv11 predictions and `DiseaseKnowledgeBase`. Authentication/security errors from Gemini are surfaced explicitly rather than disguised as offline failures.
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) and [docs/api/api-integration.md](docs/api/api-integration.md) for full routing and sequence details.
 
 ---
 
 ## Testing
 
 - **Debug Build (`:app:assembleDebug`)**: Verified **PASS**.
-- **JVM Unit Tests (`:app:testDebugUnitTest`)**: Verified **8/8 PASS** (`ExampleUnitTest`: 1, `ImagePreprocessorTest` with Robolectric: 7).
+- **JVM Unit Tests (`:app:testDebugUnitTest`)**: Verified **30/30 PASS** (`CredentialSecurityTest`: 7, `AiErrorClassifierTest`: 7, `AiProviderRouterTest`: 8, `ImagePreprocessorTest`: 7, `ExampleUnitTest`: 1).
 - **Instrumented Test Compilation (`:app:compileDebugAndroidTestKotlin`)**: Verified **PASS**.
 - **On-Device Instrumented Tests (`:app:connectedDebugAndroidTest`)**: Not executed in this environment (no Android device or emulator connected).
 
-See [docs/testing/testing-report.md](docs/testing/testing-report.md) for full details and coverage gaps.
+See [TESTING_STRATEGY.md](TESTING_STRATEGY.md) and [docs/testing/testing-report.md](docs/testing/testing-report.md) for full details and coverage limitations.
 
 ---
 
 ## Security Considerations
 
-- No hardcoded Gemini API keys exist in Kotlin source files (`local.properties` is excluded by `.gitignore`).
-- `FileProvider` is non-exported and restricted to `cache-path`; no WebViews are used.
-- **Known Security Considerations**: `BuildConfig.GEMINI_API_KEY` is embedded in client APKs (a backend proxy or Firebase App Check is recommended for production), `app/google-services.json` is currently tracked in Git, and release R8 minification/signing is not yet configured.
+- **No Hardcoded or Build-Embedded API Keys**: `GEMINI_API_KEY` and `ENABLE_GEMINI` have been removed from `BuildConfig`; compiled APKs contain zero plaintext Gemini credentials.
+- **OS-Backed Authenticated Encryption**: User-supplied Gemini API keys are encrypted at rest using **AES-256-GCM** with keys generated and held exclusively inside **Android Keystore** (`SecureCredentialManager`), excluded from Android cloud backup and device transfer (`backup_rules.xml`, `data_extraction_rules.xml`).
+- **Log & Error Sanitization**: `CredentialSanitizer` redacts API keys and bearer tokens from logs and exception messages.
+- **Loopback-Only Local Llama**: Local Llama probing is restricted to `127.0.0.1` / `localhost` / `::1`.
+- **Known Limitations**: If a future release ships a developer-owned Gemini API key rather than user-provided keys (BYOK), a backend proxy (or Firebase AI Logic + App Check) must be used. `app/google-services.json` remains tracked in Git, and release R8 minification/signing is not yet configured.
 
-See [docs/security/security-overview.md](docs/security/security-overview.md) for the complete security audit and remediation recommendations.
+See [ARCHITECTURE.md](ARCHITECTURE.md#d-security-architecture--trust-boundaries), [SYSTEM_CONSTRAINTS.md](SYSTEM_CONSTRAINTS.md), and [docs/security/security-overview.md](docs/security/security-overview.md) for full details.
 
 ---
 

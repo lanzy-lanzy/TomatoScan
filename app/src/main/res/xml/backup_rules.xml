@@ -6,8 +6,6 @@
    See https://developer.android.com/about/versions/12/backup-restore
 -->
 <full-backup-content>
-    <!--
-   <include domain="sharedpref" path="."/>
-   <exclude domain="sharedpref" path="device.xml"/>
--->
+    <!-- Never back up encrypted API credentials or transient cache files -->
+    <exclude domain="sharedpref" path="tomatoscan_secure_credentials.xml" />
 </full-backup-content>

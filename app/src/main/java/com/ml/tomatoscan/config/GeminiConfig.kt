@@ -1,58 +1,57 @@
 package com.ml.tomatoscan.config
 
 import com.ml.tomatoscan.BuildConfig
+import com.ml.tomatoscan.security.CredentialStore
 
 /**
- * Configuration for Google Gemini AI integration
- * Uses deterministic parameters to ensure consistent outputs
+ * Configuration for Google Gemini AI integration.
+ *
+ * Gemini availability is determined automatically from whether a valid, non-empty
+ * API key is stored in [CredentialStore] (encrypted at rest via Android Keystore).
+ * No manual "Enable Gemini" toggle or build-time BuildConfig API key is used.
  */
 object GeminiConfig {
-    /**
-     * Gemini API key loaded from BuildConfig
-     * Should be configured in local.properties as gemini.api.key
-     */
-    val API_KEY: String
-        get() = BuildConfig.GEMINI_API_KEY
 
     /**
-     * Gemini model name to use for diagnostic report generation
-     * Loaded from BuildConfig
+     * Gemini model name to use for diagnostic report generation.
      */
     val MODEL_NAME: String
         get() = BuildConfig.GEMINI_MODEL_NAME
 
     /**
-     * Temperature parameter for generation (0.0 = deterministic)
-     * Lower values make output more focused and deterministic
+     * Temperature parameter for generation (0.0 = deterministic).
      */
     const val TEMPERATURE = 0.0f
 
     /**
-     * Top-P (nucleus sampling) parameter
-     * Lower values increase determinism
+     * Top-P (nucleus sampling) parameter.
      */
     const val TOP_P = 0.1f
 
     /**
-     * Top-K parameter for token selection
-     * Value of 1 ensures maximum determinism
+     * Top-K parameter for token selection.
      */
     const val TOP_K = 1
 
     /**
-     * Maximum number of retry attempts for API calls
+     * Maximum number of retry attempts for transient API errors (connectivity/timeout/5xx).
+     * Authentication errors are never retried.
      */
-    const val MAX_RETRIES = 3
+    const val MAX_RETRIES = 2
 
     /**
-     * Timeout for API requests in seconds
+     * Timeout for individual Gemini API requests in milliseconds.
      */
-    const val TIMEOUT_SECONDS = 30L
+    const val TIMEOUT_MS = 25_000L
 
     /**
-     * Flag to enable/disable Gemini integration
-     * Can be configured in local.properties as enable.gemini
+     * Initial backoff delay in milliseconds before retrying a transient error.
      */
-    val ENABLE_GEMINI: Boolean
-        get() = BuildConfig.ENABLE_GEMINI
+    const val INITIAL_RETRY_DELAY_MS = 800L
+
+    /**
+     * Automatically determines whether Gemini integration is enabled based solely
+     * on the presence of a plausible, non-empty API key in secure credential storage.
+     */
+    fun isEnabled(credentialStore: CredentialStore): Boolean = credentialStore.hasGeminiApiKey()
 }

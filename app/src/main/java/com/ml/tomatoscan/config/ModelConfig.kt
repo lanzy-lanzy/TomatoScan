@@ -37,13 +37,6 @@ object ModelConfig {
      * Predictions below this threshold are marked as UNCERTAIN
      */
     const val CONFIDENCE_THRESHOLD = 0.5f
-    
-    /**
-     * Enable Gemini pre-validation to verify if image contains a tomato leaf
-     * before running YOLO detection. Provides better accuracy but requires internet.
-     * Set to false for offline-only mode.
-     */
-    const val ENABLE_GEMINI_PRE_VALIDATION = true
 
     /**
      * Confidence threshold for YOLOv11 leaf detection

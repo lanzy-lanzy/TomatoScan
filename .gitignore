@@ -18,3 +18,8 @@ local.properties
 crash_log.txt
 *.jks
 *.keystore
+.env
+.env.*
+*.env
+secrets.properties
+keystore.properties

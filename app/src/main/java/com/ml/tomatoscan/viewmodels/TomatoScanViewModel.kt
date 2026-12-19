@@ -6,6 +6,13 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import coil.ImageLoader
+import com.ml.tomatoscan.ai.AiProviderRouter
+import com.ml.tomatoscan.ai.AiProviderStatus
+import com.ml.tomatoscan.ai.AndroidConnectivityChecker
+import com.ml.tomatoscan.ai.AndroidHardwareChecker
+import com.ml.tomatoscan.ai.LlamaConfig
+import com.ml.tomatoscan.ai.LlamaRuntimeDetector
+import com.ml.tomatoscan.ai.LocalLlamaProvider
 import com.ml.tomatoscan.analysis.AnalysisPipeline
 import com.ml.tomatoscan.analysis.AnalysisPipelineImpl
 import com.ml.tomatoscan.data.GeminiApi
@@ -15,6 +22,7 @@ import com.ml.tomatoscan.ml.TFLiteDiseaseClassifier
 import com.ml.tomatoscan.ml.YoloLeafDetector
 import com.ml.tomatoscan.models.AnalysisError
 import com.ml.tomatoscan.models.ScanResult
+import com.ml.tomatoscan.security.SecureCredentialManager
 import com.ml.tomatoscan.utils.DatabaseImageFetcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -28,8 +36,40 @@ import java.util.Date
 
 class TomatoScanViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val geminiApi = GeminiApi(application)
+    private val credentialManager = SecureCredentialManager(application)
+    private val connectivityChecker = AndroidConnectivityChecker(application)
+    private val hardwareChecker = AndroidHardwareChecker(application)
+    private val llamaConfig = LlamaConfig(application)
+    private val llamaDetector = LlamaRuntimeDetector(application, llamaConfig, hardwareChecker)
+    private val localLlamaProvider = LocalLlamaProvider(application, llamaConfig, llamaDetector)
+    private val geminiApi = GeminiApi(application, credentialManager, connectivityChecker)
+    private val aiProviderRouter = AiProviderRouter(
+        credentialStore = credentialManager,
+        connectivityChecker = connectivityChecker,
+        primaryProvider = geminiApi,
+        secondaryProvider = localLlamaProvider,
+        hardwareProfileProvider = hardwareChecker,
+        llamaDetailProvider = { llamaDetector.detect().detailMessage }
+    )
     private val historyRepository: HistoryRepository = HistoryRepository(application)
+
+    val aiProviderStatus: StateFlow<AiProviderStatus> = aiProviderRouter.status
+
+    init {
+        refreshAiProviderStatus()
+    }
+
+    fun refreshAiProviderStatus() {
+        viewModelScope.launch {
+            aiProviderRouter.refreshStatus()
+        }
+    }
+
+    fun onAiCredentialsUpdated() {
+        viewModelScope.launch {
+            aiProviderRouter.onCredentialsUpdated()
+        }
+    }
     
     // Initialize pipeline components lazily to avoid blocking app startup
     private val leafDetectorLazy = lazy {
@@ -66,7 +106,8 @@ class TomatoScanViewModel(application: Application) : AndroidViewModel(applicati
             leafDetector = leafDetector,
             diseaseClassifier = diseaseClassifier,
             geminiApi = geminiApi,
-            resultCache = resultCache
+            resultCache = resultCache,
+            aiProviderRouter = aiProviderRouter
         )
     }
 

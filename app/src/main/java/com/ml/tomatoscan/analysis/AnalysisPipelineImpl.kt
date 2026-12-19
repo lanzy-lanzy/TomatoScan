@@ -3,6 +3,15 @@ package com.ml.tomatoscan.analysis
 import android.content.Context
 import android.graphics.Bitmap
 import android.util.Log
+import com.ml.tomatoscan.ai.AiErrorCategory
+import com.ml.tomatoscan.ai.AiProviderResult
+import com.ml.tomatoscan.ai.AiProviderRouter
+import com.ml.tomatoscan.ai.AiProviderType
+import com.ml.tomatoscan.ai.AndroidConnectivityChecker
+import com.ml.tomatoscan.ai.AndroidHardwareChecker
+import com.ml.tomatoscan.ai.LlamaConfig
+import com.ml.tomatoscan.ai.LlamaRuntimeDetector
+import com.ml.tomatoscan.ai.LocalLlamaProvider
 import com.ml.tomatoscan.data.GeminiApi
 import com.ml.tomatoscan.data.ResultCache
 import com.ml.tomatoscan.ml.ClassificationResult
@@ -11,7 +20,7 @@ import com.ml.tomatoscan.ml.DiseaseClassifier
 import com.ml.tomatoscan.ml.LeafDetector
 import com.ml.tomatoscan.models.AnalysisError
 import com.ml.tomatoscan.models.DiagnosticReport
-import com.ml.tomatoscan.utils.ImagePreprocessor
+import com.ml.tomatoscan.security.SecureCredentialManager
 import com.ml.tomatoscan.utils.ImageQualityValidator
 import com.ml.tomatoscan.utils.ModelPerformanceMonitor
 import kotlinx.coroutines.Dispatchers
@@ -23,7 +32,7 @@ import kotlinx.coroutines.withContext
  * This class orchestrates the three-stage analysis process:
  * 1. YOLOv11 leaf detection and cropping
  * 2. TFLite disease classification
- * 3. Gemini AI formal diagnostic report generation
+ * 3. Intelligent AI report generation via [AiProviderRouter] (Google Gemini primary -> Local Llama offline fallback -> On-device knowledge base)
  * 
  * The pipeline includes comprehensive error handling, result caching for consistency,
  * and performance monitoring.
@@ -33,14 +42,30 @@ import kotlinx.coroutines.withContext
  * @property diseaseClassifier TFLite disease classification service
  * @property geminiApi Gemini AI diagnostic report generation service
  * @property resultCache Cache for storing and retrieving analysis results
+ * @property aiProviderRouter Optional pre-configured AI provider router (defaults to Gemini -> Local Llama)
  */
 class AnalysisPipelineImpl(
     private val context: Context,
     private val leafDetector: LeafDetector,
     private val diseaseClassifier: DiseaseClassifier,
     private val geminiApi: GeminiApi,
-    private val resultCache: ResultCache
+    private val resultCache: ResultCache,
+    aiProviderRouter: AiProviderRouter? = null
 ) : AnalysisPipeline {
+
+    private val router: AiProviderRouter = aiProviderRouter ?: run {
+        val llamaConfig = LlamaConfig(context)
+        val llamaDetector = LlamaRuntimeDetector(context, llamaConfig, AndroidHardwareChecker(context))
+        val localLlama = LocalLlamaProvider(context, llamaConfig, llamaDetector)
+        AiProviderRouter(
+            credentialStore = SecureCredentialManager(context),
+            connectivityChecker = AndroidConnectivityChecker(context),
+            primaryProvider = geminiApi,
+            secondaryProvider = localLlama,
+            hardwareProfileProvider = AndroidHardwareChecker(context),
+            llamaDetailProvider = { llamaDetector.detect().detailMessage }
+        )
+    }
     
     companion object {
         private const val TAG = "AnalysisPipeline"
@@ -100,36 +125,35 @@ class AnalysisPipelineImpl(
                 )
             }
             
-            // Stage 0.5: Gemini pre-validation (optional, if enabled by user and available)
-            val sharedPreferences = context.getSharedPreferences("user_prefs", Context.MODE_PRIVATE)
-            val geminiPreValidationEnabled = sharedPreferences.getBoolean("gemini_pre_validation", true)
-            
-            if (geminiPreValidationEnabled && geminiApi.isAvailable()) {
-                Log.d(TAG, "Stage 0.5: Gemini pre-validation - checking if image contains tomato leaf...")
-                val preValidationStartTime = System.currentTimeMillis()
-                
-                val (isTomatoLeaf, reason) = geminiApi.validateIsTomatoLeaf(inputImage)
-                val preValidationTime = System.currentTimeMillis() - preValidationStartTime
-                
-                Log.d(TAG, "Gemini pre-validation completed in ${preValidationTime}ms: $reason")
-                
-                if (!isTomatoLeaf) {
-                    val error = AnalysisError.NoLeafDetected()
-                    AnalysisErrorHandler.logError(error, mapOf(
-                        "stage" to "gemini_pre_validation",
-                        "reason" to reason,
-                        "preValidationTime" to preValidationTime,
-                        "imageWidth" to inputImage.width,
-                        "imageHeight" to inputImage.height
-                    ))
-                    val processingTime = System.currentTimeMillis() - startTime
-                    return@withContext AnalysisResult.failure(
-                        error = error,
-                        processingTimeMs = processingTime
-                    )
+            // Stage 0.5: Automatic Gemini pre-validation when API key is configured & online
+            val preValidationStartTime = System.currentTimeMillis()
+            when (val preValidationResult = router.validateIsTomatoLeaf(inputImage)) {
+                is AiProviderResult.Success -> {
+                    val (isTomatoLeaf, reason) = preValidationResult.data
+                    val preValidationTime = System.currentTimeMillis() - preValidationStartTime
+                    Log.d(TAG, "Gemini pre-validation completed in ${preValidationTime}ms: $reason")
+                    if (!isTomatoLeaf) {
+                        val error = AnalysisError.NoLeafDetected()
+                        AnalysisErrorHandler.logError(error, mapOf(
+                            "stage" to "gemini_pre_validation",
+                            "reason" to reason,
+                            "preValidationTime" to preValidationTime,
+                            "imageWidth" to inputImage.width,
+                            "imageHeight" to inputImage.height
+                        ))
+                        val processingTime = System.currentTimeMillis() - startTime
+                        return@withContext AnalysisResult.failure(
+                            error = error,
+                            processingTimeMs = processingTime
+                        )
+                    }
                 }
-            } else {
-                Log.d(TAG, "Gemini pre-validation skipped (disabled or unavailable)")
+                is AiProviderResult.Failure -> {
+                    Log.w(TAG, "Gemini pre-validation skipped due to ${preValidationResult.error.category}; proceeding with on-device YOLOv11")
+                }
+                null -> {
+                    Log.d(TAG, "Gemini pre-validation skipped (API key not configured or device offline)")
+                }
             }
             
             // Stage 1: YOLOv11 leaf detection and cropping (single inference pass)
@@ -214,32 +238,32 @@ class AnalysisPipelineImpl(
                 )
             }
             
-            // Stage 3: Gemini AI formal diagnostic report generation
-            Log.d(TAG, "Stage 3: Generating formal diagnostic report...")
+            // Stage 3: Intelligent AI report generation (Google Gemini -> Local Llama -> On-device fallback)
+            Log.d(TAG, "Stage 3: Generating formal diagnostic report via AI provider router...")
             val reportStartTime = System.currentTimeMillis()
-            
-            val diagnosticReport = if (geminiApi.isAvailable()) {
-                try {
-                    geminiApi.generateDiagnosticReport(croppedLeaf, finalClassificationResult)
-                } catch (e: Exception) {
-                    val error = AnalysisError.GeminiUnavailable(e.message ?: "Unknown error")
-                    AnalysisErrorHandler.logError(error, mapOf(
+
+            val diagnosticReport = when (val aiResult = router.generateDiagnosticReport(croppedLeaf, finalClassificationResult)) {
+                is AiProviderResult.Success -> {
+                    Log.d(TAG, "Diagnostic report generated by ${aiResult.provider.displayName}")
+                    aiResult.data
+                }
+                is AiProviderResult.Failure -> {
+                    val aiError = aiResult.error
+                    val analysisError = AnalysisError.GeminiUnavailable(aiError.userMessage)
+                    AnalysisErrorHandler.logError(analysisError, mapOf(
                         "stage" to "report_generation",
-                        "exception" to e::class.simpleName.toString(),
+                        "provider" to aiResult.provider.name,
+                        "category" to aiError.category.name,
                         "diseaseClass" to finalClassificationResult.diseaseClass.displayName
                     ))
-                    Log.e(TAG, "Gemini API failed, using fallback", e)
-                    // Fallback to basic report if Gemini fails
-                    createFallbackReport(finalClassificationResult)
+                    Log.w(TAG, "AI providers unavailable (${aiError.category}); using on-device YOLOv11 fallback report")
+                    val notice = if (aiError.category == AiErrorCategory.AUTHENTICATION) {
+                        "Gemini Authentication Error: ${aiError.userMessage}"
+                    } else {
+                        aiError.userMessage
+                    }
+                    createFallbackReport(finalClassificationResult, providerNotice = notice)
                 }
-            } else {
-                val error = AnalysisError.GeminiUnavailable("Service unavailable")
-                AnalysisErrorHandler.logError(error, mapOf(
-                    "stage" to "report_generation",
-                    "reason" to "Gemini API not available"
-                ))
-                Log.w(TAG, "Gemini API unavailable, using fallback report")
-                createFallbackReport(finalClassificationResult)
             }
             
             val reportTime = System.currentTimeMillis() - reportStartTime
@@ -480,15 +504,19 @@ class AnalysisPipelineImpl(
      * Maintains consistent report structure with a disclaimer about lack of formal validation.
      * Includes model training information for transparency.
      */
-    private fun createFallbackReport(classificationResult: com.ml.tomatoscan.ml.ClassificationResult): DiagnosticReport {
+    private fun createFallbackReport(
+        classificationResult: com.ml.tomatoscan.ml.ClassificationResult,
+        providerNotice: String? = null
+    ): DiagnosticReport {
         val diseaseName = classificationResult.diseaseClass.displayName
         val confidence = String.format(java.util.Locale.US, "%.1f%%", classificationResult.confidence * 100)
         val guidance = com.ml.tomatoscan.data.DiseaseKnowledgeBase.forDisease(diseaseName)
 
+        val noticeBlock = if (!providerNotice.isNullOrBlank()) "\n\nAI Provider Status: $providerNotice" else ""
         val fullReport = "On-device YOLOv11 TFLite analysis identified this tomato leaf as $diseaseName " +
                 "(${guidance.scientificName}) with $confidence confidence.\n\n" +
                 "Observed Symptoms: ${guidance.symptoms}\n\n" +
-                "Recommended Action: ${guidance.managementSummary}"
+                "Recommended Action: ${guidance.managementSummary}$noticeBlock"
 
         return DiagnosticReport(
             diseaseName = diseaseName,
@@ -498,7 +526,8 @@ class AnalysisPipelineImpl(
             fullReport = fullReport,
             isUncertain = classificationResult.confidence < CONFIDENCE_THRESHOLD,
             timestamp = System.currentTimeMillis(),
-            modelVersion = com.ml.tomatoscan.config.ModelConfig.MODEL_VERSION
+            modelVersion = com.ml.tomatoscan.config.ModelConfig.MODEL_VERSION,
+            aiProvider = AiProviderType.ON_DEVICE_FALLBACK.displayName
         )
     }
 }

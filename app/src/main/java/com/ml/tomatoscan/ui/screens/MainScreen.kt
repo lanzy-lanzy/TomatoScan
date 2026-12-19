@@ -117,7 +117,11 @@ fun BottomNavGraph(
             HistoryScreen(navController = bottomNavController, viewModel = viewModel)
         }
         composable(BottomNavItem.Settings.route) {
-            SettingsScreen(navController = bottomNavController, userViewModel = userViewModel)
+            SettingsScreen(
+                navController = bottomNavController,
+                userViewModel = userViewModel,
+                scanViewModel = viewModel
+            )
         }
         composable(BottomNavItem.Analytics.route) {
             AnalyticsScreen(viewModel = viewModel)

@@ -26,6 +26,7 @@ class DiagnosticReportConverter {
             json.put("isUncertain", report.isUncertain)
             json.put("timestamp", report.timestamp)
             json.put("modelVersion", report.modelVersion)
+            json.put("aiProvider", report.aiProvider)
             json.toString()
         } catch (e: Exception) {
             android.util.Log.e("DiagnosticReportConverter", "Error converting diagnostic report to JSON", e)
@@ -49,7 +50,8 @@ class DiagnosticReportConverter {
                 fullReport = jsonObject.optString("fullReport", ""),
                 isUncertain = jsonObject.optBoolean("isUncertain", false),
                 timestamp = jsonObject.optLong("timestamp", System.currentTimeMillis()),
-                modelVersion = jsonObject.optString("modelVersion", "1.0.0")
+                modelVersion = jsonObject.optString("modelVersion", "1.0.0"),
+                aiProvider = jsonObject.optString("aiProvider", "On-Device YOLOv11")
             )
         } catch (e: Exception) {
             android.util.Log.e("DiagnosticReportConverter", "Error parsing diagnostic report JSON", e)

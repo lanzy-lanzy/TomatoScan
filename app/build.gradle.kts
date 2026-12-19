@@ -27,19 +27,9 @@ android {
             localPropertiesFile.inputStream().use { properties.load(it) }
         }
 
-        // Gemini API configuration
-        buildConfigField(
-            "String",
-            "GEMINI_API_KEY",
-            "\"${properties.getProperty("gemini.api.key", "")}\""
-        )
-        buildConfigField(
-            "Boolean",
-            "ENABLE_GEMINI",
-            properties.getProperty("enable.gemini", "true")
-        )
-
         // Caching configuration
+        // Note: Gemini API keys are NEVER embedded in BuildConfig or compiled APKs.
+        // Users configure their key at runtime in Settings, encrypted via Android Keystore (AES-256-GCM).
         buildConfigField(
             "Boolean",
             "ENABLE_CACHING",

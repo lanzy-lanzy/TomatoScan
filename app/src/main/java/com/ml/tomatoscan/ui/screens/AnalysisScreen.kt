@@ -102,6 +102,7 @@ fun AnalysisScreen(
     val isLoading by viewModel.isLoading.collectAsState()
     val imageUri by viewModel.analysisImageUri.collectAsState()
     val directCameraMode by viewModel.directCameraMode.collectAsState()
+    val aiProviderStatus by viewModel.aiProviderStatus.collectAsState()
     var showCameraPreview by rememberSaveable { mutableStateOf(false) }
     var imageFromCamera by rememberSaveable { mutableStateOf(false) }
 
@@ -216,9 +217,9 @@ fun AnalysisScreen(
                         color = Color.White
                     )
                     Text(
-                        text = "YOLOv11 detection & AI diagnosis",
+                        text = "AI Provider: ${aiProviderStatus.activeProvider.displayName}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.82f)
+                        color = Color.White.copy(alpha = 0.86f)
                     )
                 }
             }
