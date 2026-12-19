@@ -23,7 +23,7 @@ class UserViewModel(application: Application) : ViewModel() {
     private val KEY_GEMINI_PRE_VALIDATION = "gemini_pre_validation" // true | false
 
     // User name
-    private val _userName = MutableStateFlow("Alex") // Default name
+    private val _userName = MutableStateFlow("Gerlan") // Default name
     val userName: StateFlow<String> = _userName
 
     // Profile picture
@@ -51,7 +51,7 @@ class UserViewModel(application: Application) : ViewModel() {
     }
 
     private fun loadUserName() {
-        _userName.value = sharedPreferences.getString(KEY_USER_NAME, "Alex") ?: "Alex"
+        _userName.value = sharedPreferences.getString(KEY_USER_NAME, "Gerlan") ?: "Gerlan"
     }
 
     private fun loadUserProfilePictureUri() {
@@ -136,7 +136,7 @@ class UserViewModel(application: Application) : ViewModel() {
                 apply()
             }
             // Reset to defaults
-            _userName.value = "Alex"
+            _userName.value = "Gerlan"
             _userProfilePictureUri.value = null
             _themeMode.value = "system"
             _appLanguage.value = "system"
