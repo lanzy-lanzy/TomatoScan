@@ -18,7 +18,10 @@ data class ScanResult(
     val treatmentOptions: List<String> = emptyList(),
     val preventionMeasures: List<String> = emptyList(),
     // Formal diagnostic report from pipeline
-    val diagnosticReport: DiagnosticReport? = null
+    val diagnosticReport: DiagnosticReport? = null,
+    // Present only for a fresh on-device prediction. Report text is not a model score.
+    val onDeviceDiagnosis: String? = null,
+    val onDeviceConfidence: Float? = null
 ) : Parcelable {
 
     /**

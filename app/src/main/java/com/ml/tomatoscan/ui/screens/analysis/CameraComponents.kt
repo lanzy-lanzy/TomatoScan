@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
+import android.system.Os
 import android.util.Log
 import android.view.MotionEvent
 import android.view.Surface
@@ -94,6 +95,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
@@ -102,6 +104,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.ml.tomatoscan.R
 import com.ml.tomatoscan.ui.theme.CrimsonDeep
 import com.ml.tomatoscan.ui.theme.CrimsonPrimary
 import com.ml.tomatoscan.ui.theme.CrimsonPrimaryLight
@@ -131,7 +134,7 @@ fun CameraPreview(
 
     val imageCapture = remember {
         ImageCapture.Builder()
-            .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+            .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
             .build()
     }
     var showGuide by remember { mutableStateOf(false) }
@@ -225,7 +228,9 @@ fun CameraPreview(
                     if (event.action == MotionEvent.ACTION_UP) {
                         val factory = previewView.meteringPointFactory
                         val point = factory.createPoint(event.x, event.y)
-                        val action = FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF)
+                        val action = FocusMeteringAction.Builder(
+                            point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
+                        )
                             .setAutoCancelDuration(3, TimeUnit.SECONDS)
                             .build()
                         boundCamera?.cameraControl?.startFocusAndMetering(action)
@@ -325,7 +330,12 @@ fun CameraPreview(
                 border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f))
             ) {
                 Text(
-                    text = if (isCapturing) "Capturing leaf photo..." else "Center a single leaf • Tap screen to focus",
+                    text = stringResource(when {
+                        isCapturing -> R.string.capture_leaf_preparing
+                        !isCameraReady -> R.string.capture_leaf_starting
+                        else -> R.string.capture_leaf_frame_hint
+                    }),
+                    textAlign = TextAlign.Center,
                     color = Color.White,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
@@ -344,7 +354,7 @@ fun CameraPreview(
                 if (onOpenGallery != null) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.clickable(onClick = onOpenGallery)
+                        modifier = Modifier.clickable(enabled = !isCapturing, onClick = onOpenGallery)
                     ) {
                         Surface(
                             modifier = Modifier.size(50.dp),
@@ -541,8 +551,8 @@ fun ViewfinderOverlay(modifier: Modifier = Modifier) {
             compositingStrategy = CompositingStrategy.Offscreen
         }
     ) {
-        val frameSize = size.width * 0.78f
-        val frameTop = (size.height - frameSize) * 0.42f
+        val frameSize = min(size.width, size.height) * VIEWFINDER_WIDTH_FRACTION
+        val frameTop = (size.height - frameSize) * VIEWFINDER_TOP_FRACTION
         val frameRect = Rect(
             left = (size.width - frameSize) / 2f,
             top = frameTop,
@@ -684,11 +694,11 @@ fun CameraGuideOverlay(onDismiss: () -> Unit) {
                 )
                 Spacer(modifier = Modifier.height(16.dp))
 
-                GuideTipRow("1", "Center a single tomato leaf inside the frame.")
+                GuideTipRow("1", stringResource(R.string.capture_leaf_tip_frame))
                 Spacer(modifier = Modifier.height(10.dp))
-                GuideTipRow("2", "Use bright, even daylight (or toggle the flash in shade).")
+                GuideTipRow("2", stringResource(R.string.capture_leaf_tip_lighting))
                 Spacer(modifier = Modifier.height(10.dp))
-                GuideTipRow("3", "Tap the leaf on screen to lock sharp focus before capturing.")
+                GuideTipRow("3", stringResource(R.string.capture_leaf_tip_focus))
 
                 Spacer(modifier = Modifier.height(22.dp))
                 Button(
@@ -788,6 +798,7 @@ private fun takePhoto(
 
             override fun onError(exc: ImageCaptureException) {
                 Log.e("Camera", "Photo capture failed: ${exc.message}", exc)
+                capturePostProcessExecutor.execute { photoFile.delete() }
                 onError(exc)
             }
         }
@@ -804,7 +815,6 @@ private fun alignAndCropToViewfinder(
     previewWidth: Int,
     previewHeight: Int
 ) {
-    val rawBitmap = BitmapFactory.decodeFile(photoFile.absolutePath) ?: return
     val exif = ExifInterface(photoFile.absolutePath)
     val orientation = exif.getAttributeInt(
         ExifInterface.TAG_ORIENTATION,
@@ -828,97 +838,118 @@ private fun alignAndCropToViewfinder(
         }
     }
 
-    val upright = if (!matrix.isIdentity) {
-        Bitmap.createBitmap(rawBitmap, 0, 0, rawBitmap.width, rawBitmap.height, matrix, true).also {
-            if (it !== rawBitmap) rawBitmap.recycle()
-        }
-    } else {
-        rawBitmap
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(photoFile.absolutePath, bounds)
+    require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Capture has no readable dimensions" }
+    var sampleSize = 1
+    val longestSide = maxOf(bounds.outWidth, bounds.outHeight)
+    while (longestSide.toLong() > 3072L * sampleSize) sampleSize *= 2
+    val options = BitmapFactory.Options().apply {
+        inSampleSize = sampleSize
+        inPreferredConfig = Bitmap.Config.ARGB_8888
     }
-
-    val imgW = upright.width.toFloat()
-    val imgH = upright.height.toFloat()
-
-    // Compute exact FILL_CENTER visible sub-region of upright bitmap inside PreviewView
-    val cropRect: android.graphics.Rect = if (previewWidth > 0 && previewHeight > 0) {
-        val pvW = previewWidth.toFloat()
-        val pvH = previewHeight.toFloat()
-        val pvAspect = pvW / pvH
-        val imgAspect = imgW / imgH
-
-        val visibleLeft: Float
-        val visibleTop: Float
-        val visibleW: Float
-        val visibleH: Float
-
-        if (imgAspect > pvAspect) {
-            // Image is wider than preview: cropped horizontally by FILL_CENTER
-            visibleH = imgH
-            visibleW = imgH * pvAspect
-            visibleLeft = (imgW - visibleW) / 2f
-            visibleTop = 0f
+    val rawBitmap = BitmapFactory.decodeFile(photoFile.absolutePath, options)
+        ?: error("Unable to decode captured JPEG")
+    val bitmaps = mutableListOf(rawBitmap)
+    try {
+        val upright = if (!matrix.isIdentity) {
+            Bitmap.createBitmap(rawBitmap, 0, 0, rawBitmap.width, rawBitmap.height, matrix, true).also {
+                if (it !== rawBitmap) bitmaps += it
+            }
         } else {
-            // Image is taller than preview: cropped vertically by FILL_CENTER
-            visibleW = imgW
-            visibleH = imgW / pvAspect
-            visibleLeft = 0f
-            visibleTop = (imgH - visibleH) / 2f
+            rawBitmap
         }
 
-        // Exact viewfinder square in PreviewView coordinates (with 4% safety margin)
-        val marginFactor = 1.04f
-        val frameSizePv = (pvW * VIEWFINDER_WIDTH_FRACTION * marginFactor).coerceAtMost(min(pvW, pvH))
-        val frameCenterXPv = pvW / 2f
-        val baseFrameSizePv = pvW * VIEWFINDER_WIDTH_FRACTION
-        val frameCenterYPv = (pvH - baseFrameSizePv) * VIEWFINDER_TOP_FRACTION + baseFrameSizePv / 2f
+        val imgW = upright.width.toFloat()
+        val imgH = upright.height.toFloat()
 
-        val leftNorm = ((frameCenterXPv - frameSizePv / 2f) / pvW).coerceIn(0f, 1f)
-        val topNorm = ((frameCenterYPv - frameSizePv / 2f) / pvH).coerceIn(0f, 1f)
-        val rightNorm = ((frameCenterXPv + frameSizePv / 2f) / pvW).coerceIn(0f, 1f)
-        val bottomNorm = ((frameCenterYPv + frameSizePv / 2f) / pvH).coerceIn(0f, 1f)
+        // Compute exact FILL_CENTER visible sub-region of upright bitmap inside PreviewView
+        val cropRect: android.graphics.Rect = if (previewWidth > 0 && previewHeight > 0) {
+            val pvW = previewWidth.toFloat()
+            val pvH = previewHeight.toFloat()
+            val pvAspect = pvW / pvH
+            val imgAspect = imgW / imgH
 
-        val cropL = (visibleLeft + leftNorm * visibleW).roundToInt().coerceIn(0, upright.width - 1)
-        val cropT = (visibleTop + topNorm * visibleH).roundToInt().coerceIn(0, upright.height - 1)
-        val cropR = (visibleLeft + rightNorm * visibleW).roundToInt().coerceIn(cropL + 1, upright.width)
-        val cropB = (visibleTop + bottomNorm * visibleH).roundToInt().coerceIn(cropT + 1, upright.height)
-        android.graphics.Rect(cropL, cropT, cropR, cropB)
-    } else {
-        // Fallback: centered 1:1 square crop
-        val side = min(upright.width, upright.height)
-        val left = (upright.width - side) / 2
-        val top = (upright.height - side) / 2
-        android.graphics.Rect(left, top, left + side, top + side)
-    }
+            val visibleLeft: Float
+            val visibleTop: Float
+            val visibleW: Float
+            val visibleH: Float
 
-    val cropped = Bitmap.createBitmap(
-        upright,
-        cropRect.left,
-        cropRect.top,
-        cropRect.width(),
-        cropRect.height()
-    )
-    if (cropped !== upright) upright.recycle()
+            if (imgAspect > pvAspect) {
+                // Image is wider than preview: cropped horizontally by FILL_CENTER
+                visibleH = imgH
+                visibleW = imgH * pvAspect
+                visibleLeft = (imgW - visibleW) / 2f
+                visibleTop = 0f
+            } else {
+                // Image is taller than preview: cropped vertically by FILL_CENTER
+                visibleW = imgW
+                visibleH = imgW / pvAspect
+                visibleLeft = 0f
+                visibleTop = (imgH - visibleH) / 2f
+            }
 
-    // Resize to max 1024x1024 square for fast, high-detail TFLite inference & crisp preview
-    val maxDim = 1024
-    val finalBitmap = if (cropped.width > maxDim || cropped.height > maxDim) {
-        Bitmap.createScaledBitmap(cropped, maxDim, maxDim, true).also {
-            if (it !== cropped) cropped.recycle()
+            // Exact viewfinder square in PreviewView coordinates (with 4% safety margin)
+            val marginFactor = 1.04f
+            val baseFrameSizePv = min(pvW, pvH) * VIEWFINDER_WIDTH_FRACTION
+            val frameSizePv = (baseFrameSizePv * marginFactor).coerceAtMost(min(pvW, pvH))
+            val frameCenterXPv = pvW / 2f
+            val frameCenterYPv = (pvH - baseFrameSizePv) * VIEWFINDER_TOP_FRACTION + baseFrameSizePv / 2f
+
+            val leftNorm = ((frameCenterXPv - frameSizePv / 2f) / pvW).coerceIn(0f, 1f)
+            val topNorm = ((frameCenterYPv - frameSizePv / 2f) / pvH).coerceIn(0f, 1f)
+            val rightNorm = ((frameCenterXPv + frameSizePv / 2f) / pvW).coerceIn(0f, 1f)
+            val bottomNorm = ((frameCenterYPv + frameSizePv / 2f) / pvH).coerceIn(0f, 1f)
+
+            val cropL = (visibleLeft + leftNorm * visibleW).roundToInt().coerceIn(0, upright.width - 1)
+            val cropT = (visibleTop + topNorm * visibleH).roundToInt().coerceIn(0, upright.height - 1)
+            val cropR = (visibleLeft + rightNorm * visibleW).roundToInt().coerceIn(cropL + 1, upright.width)
+            val cropB = (visibleTop + bottomNorm * visibleH).roundToInt().coerceIn(cropT + 1, upright.height)
+            android.graphics.Rect(cropL, cropT, cropR, cropB)
+        } else {
+            // Fallback: centered 1:1 square crop
+            val side = min(upright.width, upright.height)
+            val left = (upright.width - side) / 2
+            val top = (upright.height - side) / 2
+            android.graphics.Rect(left, top, left + side, top + side)
         }
-    } else {
-        cropped
-    }
 
-    FileOutputStream(photoFile).use { fos ->
-        finalBitmap.compress(Bitmap.CompressFormat.JPEG, 95, fos)
-    }
-    finalBitmap.recycle()
+        val cropped = Bitmap.createBitmap(
+            upright,
+            cropRect.left,
+            cropRect.top,
+            cropRect.width(),
+            cropRect.height()
+        )
+        if (cropped !== upright) bitmaps += cropped
 
-    // Reset EXIF orientation tag to NORMAL since pixels are now physically upright
-    val cleanExif = ExifInterface(photoFile.absolutePath)
-    cleanExif.setAttribute(
-        ExifInterface.TAG_ORIENTATION,
-        ExifInterface.ORIENTATION_NORMAL.toString()
-    )
-    cleanExif.saveAttributes()
+        // Resize to max 1024x1024 square for fast, high-detail TFLite inference & crisp preview
+        val maxDim = 1024
+        val finalBitmap = if (cropped.width > maxDim || cropped.height > maxDim) {
+            val scale = maxDim.toFloat() / maxOf(cropped.width, cropped.height)
+            Bitmap.createScaledBitmap(
+                cropped,
+                (cropped.width * scale).roundToInt().coerceAtLeast(1),
+                (cropped.height * scale).roundToInt().coerceAtLeast(1),
+                true
+            ).also { if (it !== cropped) bitmaps += it }
+        } else {
+            cropped
+        }
+
+        // Replace the original only after the new JPEG has been written.
+        val temporary = File.createTempFile("leaf-crop-", ".jpg", photoFile.parentFile)
+        try {
+            FileOutputStream(temporary).use { stream ->
+                check(finalBitmap.compress(Bitmap.CompressFormat.JPEG, 95, stream)) {
+                    "Unable to encode processed leaf photo"
+                }
+            }
+            Os.rename(temporary.absolutePath, photoFile.absolutePath)
+        } finally {
+            temporary.delete()
+        }
+    } finally {
+        bitmaps.asReversed().forEach { it.recycle() }
+    }
 }

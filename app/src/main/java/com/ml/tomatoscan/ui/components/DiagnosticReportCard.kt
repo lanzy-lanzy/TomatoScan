@@ -47,7 +47,9 @@ import com.ml.tomatoscan.models.DiagnosticReport
 @Composable
 fun DiagnosticReportCard(
     diagnosticReport: DiagnosticReport,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showConfidenceAssessment: Boolean = true,
+    showManagement: Boolean = true
 ) {
     val diseaseColor = getDiseaseColor(diagnosticReport.diseaseName, diagnosticReport.isUncertain)
 
@@ -91,7 +93,7 @@ fun DiagnosticReportCard(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "AI Provider: ${diagnosticReport.aiProvider}",
+                        text = "Report source: ${diagnosticReport.aiProvider}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -134,7 +136,7 @@ fun DiagnosticReportCard(
             }
 
             // Confidence Assessment
-            if (diagnosticReport.confidenceLevel.isNotBlank()) {
+            if (showConfidenceAssessment && diagnosticReport.confidenceLevel.isNotBlank()) {
                 Spacer(modifier = Modifier.height(14.dp))
                 DiagnosticSection(
                     title = "Confidence Assessment",
@@ -150,7 +152,7 @@ fun DiagnosticReportCard(
             }
 
             // Management Recommendation
-            if (diagnosticReport.managementRecommendation.isNotBlank()) {
+            if (showManagement && diagnosticReport.managementRecommendation.isNotBlank()) {
                 Spacer(modifier = Modifier.height(14.dp))
                 DiagnosticSection(
                     title = "Management Recommendation",
@@ -166,7 +168,7 @@ fun DiagnosticReportCard(
             }
 
             // Complete Analysis Summary
-            if (diagnosticReport.fullReport.isNotBlank() &&
+            if (showManagement && showConfidenceAssessment && diagnosticReport.fullReport.isNotBlank() &&
                 diagnosticReport.fullReport != diagnosticReport.diseaseName
             ) {
                 Spacer(modifier = Modifier.height(16.dp))

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="scan_voice_listen">Paminawa ang sumada</string>
+    <string name="scan_voice_stop">Hunonga ang pagbasa</string>
+    <string name="scan_voice_unavailable">Walay naka-install nga tingog nga magamit offline.</string>
+    <string name="scan_voice_failed">Wala mahuman ang pagsusi. Sulayi og mas hayag nga litrato nga klaro ang usa ka dahon.</string>
+    <string name="scan_voice_unclear">Dili pa ko sigurado sa litrato. Kuhaa pag-usab gikan sa laing anggulo, sa parehas nga kahayag, nga usa ra ka dahon ang naa sa giya.</string>
+    <string name="scan_voice_healthy">Maayong balita. Morag himsog ang dahon sa litrato. Tan-awa ang laing dahon kon naa pa kay nakitang mantsa o kausaban sa kolor.</string>
+    <string name="scan_voice_match">Adunay posibleng tugma: %1$s. Basaha una ang detalye ug sunod nga mga lakang sa dili pa molihok base sa resulta.</string>
+    <string name="scan_voice_score">Pagsalig sa modelo: %1$s. Dili kini sukod sa pagkagrabe sa sakit.</string>
+</resources>

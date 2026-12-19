@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="capture_leaf_preparing">Preparing your leaf photo…</string>
+    <string name="capture_leaf_starting">Starting camera…</string>
+    <string name="capture_leaf_frame_hint">Frame one whole leaf, then tap a spot on it to focus.</string>
+    <string name="capture_leaf_tip_frame">Fill the guide with one whole leaf. Keep the edges and spots inside the frame.</string>
+    <string name="capture_leaf_tip_lighting">Use even daylight. Move out of harsh glare or deep shadow.</string>
+    <string name="capture_leaf_tip_focus">Tap a spot on the leaf to focus, hold steady, and review the photo before scanning.</string>
+    <string name="scan_photo_open_failed">Could not open this photo. Choose another image or retake the photo.</string>
+</resources>

@@ -124,7 +124,7 @@ class ImageQualityValidator {
                 max = maxOf(max, brightness)
             }
             
-            sampleBitmap.recycle()
+            if (sampleBitmap !== bitmap) sampleBitmap.recycle()
             return BrightnessStats(
                 average = sum / pixels.size,
                 min = min,
@@ -157,7 +157,7 @@ class ImageQualityValidator {
             }
             val variance = varianceSum / brightness.size
             
-            sampleBitmap.recycle()
+            if (sampleBitmap !== bitmap) sampleBitmap.recycle()
             return sqrt(variance).toFloat()
         }
         
@@ -232,7 +232,7 @@ class ImageQualityValidator {
                 }
             }
             
-            smallBitmap.recycle()
+            if (smallBitmap !== bitmap) smallBitmap.recycle()
             return greenDominantPixels.toFloat() / pixels.size
         }
     }

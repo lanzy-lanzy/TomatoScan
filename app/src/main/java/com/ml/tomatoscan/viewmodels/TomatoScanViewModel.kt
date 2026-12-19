@@ -194,7 +194,9 @@ class TomatoScanViewModel(application: Application) : AndroidViewModel(applicati
                         recommendations = if (parsedRecs.size >= 2) parsedRecs else guidance.recommendations,
                         treatmentOptions = guidance.treatmentOptions,
                         preventionMeasures = guidance.preventionMeasures,
-                        diagnosticReport = diagnosticReport
+                        diagnosticReport = diagnosticReport,
+                        onDeviceDiagnosis = classificationResult?.diseaseClass?.displayName,
+                        onDeviceConfidence = classificationResult?.confidence
                     )
                     
                     android.util.Log.d("TomatoScanViewModel", "Analysis complete - Disease: ${result.diseaseDetected}, Confidence: ${result.confidence}")

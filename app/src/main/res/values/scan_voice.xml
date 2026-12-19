@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="scan_voice_listen">Listen to summary</string>
+    <string name="scan_voice_stop">Stop reading</string>
+    <string name="scan_voice_unavailable">No offline speech voice is installed.</string>
+    <string name="scan_voice_failed">I couldn’t finish this scan. Let’s try a brighter photo, with one leaf in focus.</string>
+    <string name="scan_voice_unclear">I’m not sure from this photo. Try another angle in even light, with one leaf in the guide.</string>
+    <string name="scan_voice_healthy">Good news. This leaf looks healthy in the photo. Check another leaf if you’re still seeing spots or discoloration.</string>
+    <string name="scan_voice_match">I found a possible match: %1$s. Check the details and what to do next before acting on this scan.</string>
+    <string name="scan_voice_score">Model confidence: %1$s. That isn’t a measure of disease severity.</string>
+</resources>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="scan_voice_listen">Pakinggan ang buod</string>
+    <string name="scan_voice_stop">Ihinto ang pagbasa</string>
+    <string name="scan_voice_unavailable">Walang naka-install na boses na gumagana offline.</string>
+    <string name="scan_voice_failed">Hindi ko natapos ang pagsusuri. Subukan ang mas maliwanag na larawan na malinaw ang isang dahon.</string>
+    <string name="scan_voice_unclear">Hindi ako sigurado sa larawang ito. Kunan ulit mula sa ibang anggulo, sa pantay na liwanag, na isang dahon lang ang nasa gabay.</string>
+    <string name="scan_voice_healthy">Magandang balita. Mukhang malusog ang dahon sa larawan. Tingnan ang isa pang dahon kung may nakikita ka pa ring mga batik o pagbabago ng kulay.</string>
+    <string name="scan_voice_match">May posibleng tugma: %1$s. Basahin muna ang mga detalye at susunod na hakbang bago kumilos batay sa resulta.</string>
+    <string name="scan_voice_score">Kumpiyansa ng modelo: %1$s. Hindi nito sinusukat ang tindi ng sakit.</string>
+</resources>
