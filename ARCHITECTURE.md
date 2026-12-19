@@ -13,12 +13,12 @@ flowchart TB
         Anal["AnalysisScreen\n(CameraX • Gallery • TTS • Active AI Badge)"]
         Hist["HistoryScreen"]
         Stat["AnalyticsScreen\n(MPAndroidChart)"]
-        Sett["SettingsScreen\n(Gemini API Key • Local Llama • Status)"]
+        Sett["SettingsScreen\n(Gemini API Key • Live Provider Status)"]
     end
 
     subgraph VM["State & ViewModel Layer (MVVM + StateFlow)"]
         TSVM["TomatoScanViewModel\n(scanResult • isLoading • aiProviderStatus)"]
-        UVM["UserViewModel\n(profile • theme • locale • credential/Llama config)"]
+        UVM["UserViewModel\n(profile • theme • locale • credential status)"]
     end
 
     subgraph Core["Application & Pipeline Layer"]
@@ -31,13 +31,11 @@ flowchart TB
         YOLO["YoloLeafDetector\n(tomato_yolo11s_best.tflite, 640x640)"]
     end
 
-    subgraph AI["AI Provider Abstraction & Routing"]
-        Router["AiProviderRouter\n(Primary/Secondary Failover & Recovery)"]
+    subgraph AI["AI Provider Abstraction & Offline Fallback"]
+        Router["AiProviderRouter\n(Cloud Primary & Offline Fallback)"]
         Conn["AndroidConnectivityChecker"]
-        HW["AndroidHardwareChecker"]
-        Gem["GeminiApi\n(DiagnosticAiProvider — Primary)"]
-        Llama["LocalLlamaProvider\n& LlamaRuntimeDetector — Secondary"]
-        KB["DiseaseKnowledgeBase\n(Offline Deterministic Fallback)"]
+        Gem["GeminiApi\n(DiagnosticAiProvider — Primary Online)"]
+        KB["DiseaseKnowledgeBase\n(Offline TFLite Diagnostic Report Fallback)"]
     end
 
     subgraph Sec["Security Components"]
@@ -50,7 +48,7 @@ flowchart TB
         Cache["ResultCacheImpl\n(PerceptualHash 8x8 DCT)"]
         Repo["HistoryRepository\n& ImageStorageHelper"]
         Room[("Room SQLite DB v3\nanalysis_results • result_cache")]
-        Prefs[("SharedPreferences\nuser_prefs • llama_runtime_prefs")]
+        Prefs[("SharedPreferences\nuser_prefs")]
     end
 
     UI --> VM
@@ -67,10 +65,8 @@ flowchart TB
     Pipe --> ErrH
 
     Router --> Conn
-    Router --> HW
     Router --> Cred
     Router --> Gem
-    Router --> Llama
     Pipe --> KB
 
     Gem --> Cred
@@ -96,8 +92,7 @@ flowchart TD
     ConfGate{"Detection >= 0.60 &\nClassification >= 0.50?"}
     Router["AiProviderRouter\nSelect Active AI Provider"]
     Gemini["Google Gemini\n(gemini-2.5-pro, timeout + bounded retry)"]
-    LocalLlama["Local Llama (Offline)\n(127.0.0.1 Ollama / llama.cpp)"]
-    FallbackKB["On-Device YOLOv11 +\nDiseaseKnowledgeBase Report"]
+    FallbackTFLite["On-Device YOLOv11 TFLite +\nDiseaseKnowledgeBase Report"]
     Parse["Response Processing & Output Validation\n(DiagnosticReport + aiProvider tag)"]
     Persist["Persist to Room DB (HistoryRepository)\n& Cache Report (ResultCacheImpl)"]
     Render["Jetpack Compose UI\n(DiagnosticReportCard + TTS Readout)"]
@@ -114,11 +109,9 @@ flowchart TD
     ConfGate -- "Below Threshold" --> ErrorUI
     ConfGate -- "Pass" --> Router
     Router -- "Online + Valid Key" --> Gemini
-    Router -- "Offline / Transient Failure + Llama Ready" --> LocalLlama
-    Router -- "No AI Provider Available / Auth Error Notice" --> FallbackKB
+    Router -- "Offline / Unconfigured / Transient Failure" --> FallbackTFLite
     Gemini --> Parse
-    LocalLlama --> Parse
-    FallbackKB --> Parse
+    FallbackTFLite --> Parse
     Parse --> Persist --> Render
 ```
 
@@ -128,41 +121,32 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    Start["Diagnostic Report Request\n(attemptedProviders = empty)"]
+    Start["Diagnostic Report Request"]
     KeyCheck{"Valid Non-Empty Gemini API Key\nin SecureCredentialManager?"}
     AuthCache{"Unresolved Gemini\nAuth Error Cached?"}
     NetCheck{"Internet Connectivity\nAvailable?"}
     CallGemini["Invoke GeminiApi\n(On-demand decrypt, 25s timeout,\nmax 2 retries on transient errors only)"]
     GemResult{"Gemini Result"}
     Classify{"AiErrorClassifier\nAuth / Security Error?"}
-    AuthFail["Cache Auth Error\nUpdate Status = NONE (Auth Error)\nNEVER mask as offline connectivity"]
-    LlamaCheck{"Local Llama Runtime &\nModel Installed on 127.0.0.1?"}
-    CallLlama["Invoke LocalLlamaProvider\n(Dispatchers.IO, bounded timeout)"]
-    LlamaResult{"Local Llama Result"}
+    AuthFail["Cache Auth Error\nActive Provider = NONE (Auth Error)\nNEVER mask as offline connectivity;\nPipeline shows TFLite result + Auth Error Notice"]
     SuccessGem["Return Success (Google Gemini)\nActive Provider = GEMINI"]
-    SuccessLlama["Return Success (Local Llama)\nActive Provider = LOCAL_LLAMA"]
-    NoProvider["Return Explicit Failure:\nNo AI Provider Available\nPipeline builds On-Device YOLOv11 +\nDiseaseKnowledgeBase Report with Notice"]
+    OfflineFallback["Fallback to On-Device YOLOv11 TFLite +\nDiseaseKnowledgeBase\nActive Provider = ON_DEVICE_TFLITE"]
     Recover["Connectivity Restored OR\nUser Updates API Key in Settings\n-> onCredentialsUpdated() / refreshStatus()\n-> Automatic Recovery to Google Gemini"]
 
     Start --> KeyCheck
-    KeyCheck -- "No (Auto-Disabled)" --> LlamaCheck
+    KeyCheck -- "No (Auto-Disabled)" --> OfflineFallback
     KeyCheck -- "Yes (Auto-Enabled)" --> AuthCache
     AuthCache -- "Yes (Skip redundant API call)" --> AuthFail
     AuthCache -- "No" --> NetCheck
-    NetCheck -- "Offline (Skip wasted call)" --> LlamaCheck
+    NetCheck -- "Offline (0 wasted API calls)" --> OfflineFallback
     NetCheck -- "Online" --> CallGemini
     CallGemini --> GemResult
     GemResult -- "Success" --> SuccessGem
     GemResult -- "Failure" --> Classify
     Classify -- "Yes (401/403/API_KEY_INVALID/SSL)" --> AuthFail
-    Classify -- "No (Connectivity/Timeout/429/5xx)" --> LlamaCheck
-    LlamaCheck -- "Yes (Attempt <= 1)" --> CallLlama
-    LlamaCheck -- "No" --> NoProvider
-    CallLlama --> LlamaResult
-    LlamaResult -- "Success" --> SuccessLlama
-    LlamaResult -- "Failure" --> NoProvider
+    Classify -- "No (Connectivity/Timeout/429/5xx)" --> OfflineFallback
     AuthFail -. "Key Updated" .-> Recover
-    SuccessLlama -. "Network Restored" .-> Recover
+    OfflineFallback -. "Network Restored" .-> Recover
 ```
 
 ---
@@ -181,7 +165,6 @@ flowchart LR
         Cipher["AesGcmCipher\nAES-256-GCM (96-bit Random IV +\n128-bit Auth Tag)"]
         EncPrefs[("tomatoscan_secure_credentials.xml\nMODE_PRIVATE\nExcluded from Cloud Backup & Device Transfer")]
         GeminiClient["GeminiApi\nAuthenticated HTTPS/TLS Request"]
-        LlamaClient["LocalLlamaProvider\nStrict Loopback Guard\n(127.0.0.1 / localhost / ::1 only)"]
     end
 
     subgraph OSBoundary["Android OS Security Boundary"]
@@ -206,7 +189,6 @@ flowchart LR
 - **Separation of Key & Ciphertext**: The AES-256 master key is generated and retained inside the OS-managed `AndroidKeyStore` (`KeyGenParameterSpec`). Only `Base64(IV || ciphertext || GCM auth tag)` is written to `tomatoscan_secure_credentials.xml`.
 - **Backup Exclusion**: `backup_rules.xml` and `data_extraction_rules.xml` explicitly exclude `tomatoscan_secure_credentials.xml` from Android Auto Backup and device-to-device transfers.
 - **Log & Error Sanitization**: `CredentialSanitizer.sanitize()` scrubs `AIza...` keys, query-string `key=...` parameters, and `Bearer` tokens from all logged and displayed error messages.
-- **Local Model Privacy Boundary**: `LlamaRuntimeDetector.isLocalEndpoint()` restricts local Llama HTTP calls strictly to loopback addresses (`127.0.0.1`, `localhost`, `::1`), preventing accidental transmission of diagnostic data to untrusted remote hosts.
 - **Production Note for Developer-Owned Keys**: TomatoScan uses a Bring-Your-Own-Key (BYOK) model for optional Gemini access. If a future deployment distributes a developer-owned Gemini API key, a **backend proxy** (or Firebase AI Logic with App Check) must be introduced rather than shipping credentials inside client APKs.
 
 ---
@@ -218,12 +200,11 @@ flowchart LR
 | `ui/screens/` (`SettingsScreen`, `AnalysisScreen`, `DashboardScreen`, `HistoryScreen`, `AnalyticsScreen`) | Jetpack Compose Material 3 UI, CameraX capture, TTS readout, live AI provider status display, masked API key entry | `TomatoScanViewModel`, `UserViewModel` |
 | `ui/components/DiagnosticReportCard` | Renders structured diagnosis, symptoms, confidence, recommendations, and active `aiProvider` badge | `DiagnosticReport` |
 | `viewmodels/TomatoScanViewModel` | Orchestrates scan execution, exposes `StateFlow` for scan results, loading, errors, and `aiProviderStatus`, manages TFLite cleanup in `onCleared()` | `AnalysisPipelineImpl`, `AiProviderRouter`, `HistoryRepository` |
-| `viewmodels/UserViewModel` | Manages user profile, theme, language, encrypted Gemini API key status, and Local Llama endpoint/model preferences | `SecureCredentialManager`, `LlamaConfig`, `SharedPreferences` |
-| `analysis/AnalysisPipelineImpl` | Executes 4-stage pipeline: cache check → quality gate → optional Gemini pre-validation → YOLOv11 detection/classification → routed AI report generation | `YoloLeafDetector`, `AiProviderRouter`, `ResultCacheImpl`, `DiseaseKnowledgeBase` |
+| `viewmodels/UserViewModel` | Manages user profile, theme, language, and encrypted Gemini API key status | `SecureCredentialManager`, `SharedPreferences` |
+| `analysis/AnalysisPipelineImpl` | Executes 4-stage pipeline: cache check → quality gate → optional Gemini pre-validation → YOLOv11 detection/classification → routed AI report generation with on-device TFLite fallback | `YoloLeafDetector`, `AiProviderRouter`, `ResultCacheImpl`, `DiseaseKnowledgeBase` |
 | `ml/YoloLeafDetector` | On-device LiteRT/TFLite YOLOv11s 6-class tomato leaf detection, NMS (`IoU=0.45`), and leaf cropping | `com.google.ai.edge.litert`, `tomato_yolo11s_best.tflite` |
-| `ai/AiProviderRouter` | Primary/secondary provider selection, connectivity recovery, auth-error caching, and single-attempt loop prevention | `CredentialStore`, `ConnectivityChecker`, `DiagnosticAiProvider` |
+| `ai/AiProviderRouter` | Primary cloud (Gemini) vs. offline on-device TFLite selection, connectivity recovery, and auth-error caching | `CredentialStore`, `ConnectivityChecker`, `DiagnosticAiProvider` |
 | `ai/AiErrorClassifier` | Maps exceptions and HTTP codes to `AiErrorCategory`, separating non-fallback authentication errors from transient connectivity/timeout failures | `CredentialSanitizer` |
-| `ai/LocalLlamaProvider` & `LlamaRuntimeDetector` | Probes local Ollama / llama.cpp loopback runtimes and local `.gguf` directories, checks device RAM via `AndroidHardwareChecker`, and runs non-blocking offline report generation on `Dispatchers.IO` | `LlamaConfig`, `DeviceHardwareChecker`, `HttpURLConnection` |
 | `data/GeminiApi` | Implements `DiagnosticAiProvider` for Google Gemini (`gemini-2.5-pro`) with on-demand key decryption, `withTimeout`, and bounded exponential-backoff retry | `CredentialStore`, `AiErrorClassifier`, `com.google.ai.client.generativeai` |
 | `security/SecureCredentialManager` & `AesGcmCipher` | Hardware/OS-backed AES-256-GCM encryption and on-demand decryption of local API credentials | `AndroidKeyStore`, `SharedPreferences` |
 | `data/database/` & `HistoryRepository` & `ResultCacheImpl` | Room SQLite v3 persistence (`analysis_results`, `result_cache`), perceptual-hash caching, and image storage | Room `2.6.1`, `PerceptualHash` |

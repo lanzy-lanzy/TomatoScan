@@ -172,7 +172,6 @@ object AiErrorClassifier {
             AiErrorCategory.AUTHENTICATION,
             AiErrorCategory.RATE_LIMIT,
             AiErrorCategory.MODEL_UNAVAILABLE,
-            AiErrorCategory.HARDWARE_UNSUPPORTED,
             AiErrorCategory.INVALID_RESPONSE,
             AiErrorCategory.UNKNOWN -> false
         }

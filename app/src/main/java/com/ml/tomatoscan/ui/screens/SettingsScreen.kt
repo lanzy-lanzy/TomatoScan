@@ -61,15 +61,12 @@ fun SettingsScreen(
     var showPrivacyDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
     var showGeminiKeyDialog by remember { mutableStateOf(false) }
-    var showLlamaConfigDialog by remember { mutableStateOf(false) }
     var exportMessage by remember { mutableStateOf("") }
     val userName by userViewModel.userName.collectAsState()
     val themeMode by userViewModel.themeMode.collectAsState()
     val appLanguage by userViewModel.appLanguage.collectAsState()
     val isGeminiConfigured by userViewModel.isGeminiConfigured.collectAsState()
     val geminiKeyStatus by userViewModel.geminiKeyStatus.collectAsState()
-    val llamaEndpointUrl by userViewModel.llamaEndpointUrl.collectAsState()
-    val llamaModelName by userViewModel.llamaModelName.collectAsState()
     val aiProviderStatus by (scanViewModel?.aiProviderStatus?.collectAsState()
         ?: remember { mutableStateOf(AiProviderStatus()) })
     val context = LocalContext.current
@@ -168,8 +165,7 @@ fun SettingsScreen(
                             icon = when {
                                 aiProviderStatus.geminiAuthError != null -> Icons.Default.Warning
                                 aiProviderStatus.activeProvider == AiProviderType.GEMINI -> Icons.Default.CloudDone
-                                aiProviderStatus.activeProvider == AiProviderType.LOCAL_LLAMA -> Icons.Default.Memory
-                                else -> Icons.Default.CloudOff
+                                else -> Icons.Default.Memory
                             },
                             title = "Active Provider: ${aiProviderStatus.activeProvider.displayName}",
                             subtitle = "${aiProviderStatus.statusMessage} (Tap to refresh)",
@@ -186,18 +182,6 @@ fun SettingsScreen(
                                 geminiKeyStatus
                             },
                             onClick = { showGeminiKeyDialog = true }
-                        ),
-                        SettingsItem(
-                            icon = Icons.Default.Memory,
-                            title = "Local Llama (Offline Fallback)",
-                            subtitle = buildString {
-                                append(aiProviderStatus.llamaStatusDetail)
-                                if (aiProviderStatus.hardwareSummary.isNotBlank()) {
-                                    append("\n")
-                                    append(aiProviderStatus.hardwareSummary)
-                                }
-                            },
-                            onClick = { showLlamaConfigDialog = true }
                         )
                     )
                 )
@@ -334,20 +318,6 @@ fun SettingsScreen(
                 showGeminiKeyDialog = false
             },
             onDismiss = { showGeminiKeyDialog = false }
-        )
-    }
-
-    if (showLlamaConfigDialog) {
-        LocalLlamaConfigDialog(
-            currentEndpoint = llamaEndpointUrl,
-            currentModel = llamaModelName,
-            hardwareSummary = aiProviderStatus.hardwareSummary,
-            onSave = { endpoint, model ->
-                userViewModel.updateLlamaConfig(endpoint, model)
-                scanViewModel?.refreshAiProviderStatus()
-                showLlamaConfigDialog = false
-            },
-            onDismiss = { showLlamaConfigDialog = false }
         )
     }
 }
@@ -818,67 +788,6 @@ fun GeminiApiKeyDialog(
                 ) {
                     Text("Save")
                 }
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
-            }
-        }
-    )
-}
-
-@Composable
-fun LocalLlamaConfigDialog(
-    currentEndpoint: String,
-    currentModel: String,
-    hardwareSummary: String,
-    onSave: (String, String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    var endpoint by remember { mutableStateOf(currentEndpoint) }
-    var modelName by remember { mutableStateOf(currentModel) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Default.Memory, contentDescription = "Local Llama Configuration") },
-        title = { Text("Local Llama (Offline Fallback)", fontWeight = FontWeight.Bold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = "When offline or when Gemini is temporarily unreachable, TomatoScan automatically switches to a local Llama runtime (Ollama or llama.cpp server on 127.0.0.1). Large models are never downloaded automatically.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (hardwareSummary.isNotBlank()) {
-                    Text(
-                        text = "Device Hardware: $hardwareSummary",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-                OutlinedTextField(
-                    value = endpoint,
-                    onValueChange = { endpoint = it },
-                    label = { Text("Local Runtime URL (127.0.0.1)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = modelName,
-                    onValueChange = { modelName = it },
-                    label = { Text("Preferred Local Model") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onSave(endpoint, modelName) },
-                enabled = endpoint.isNotBlank() && modelName.isNotBlank()
-            ) {
-                Text("Save")
             }
         },
         dismissButton = {

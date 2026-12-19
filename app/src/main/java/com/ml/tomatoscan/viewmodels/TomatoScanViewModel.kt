@@ -9,10 +9,6 @@ import coil.ImageLoader
 import com.ml.tomatoscan.ai.AiProviderRouter
 import com.ml.tomatoscan.ai.AiProviderStatus
 import com.ml.tomatoscan.ai.AndroidConnectivityChecker
-import com.ml.tomatoscan.ai.AndroidHardwareChecker
-import com.ml.tomatoscan.ai.LlamaConfig
-import com.ml.tomatoscan.ai.LlamaRuntimeDetector
-import com.ml.tomatoscan.ai.LocalLlamaProvider
 import com.ml.tomatoscan.analysis.AnalysisPipeline
 import com.ml.tomatoscan.analysis.AnalysisPipelineImpl
 import com.ml.tomatoscan.data.GeminiApi
@@ -38,18 +34,11 @@ class TomatoScanViewModel(application: Application) : AndroidViewModel(applicati
 
     private val credentialManager = SecureCredentialManager(application)
     private val connectivityChecker = AndroidConnectivityChecker(application)
-    private val hardwareChecker = AndroidHardwareChecker(application)
-    private val llamaConfig = LlamaConfig(application)
-    private val llamaDetector = LlamaRuntimeDetector(application, llamaConfig, hardwareChecker)
-    private val localLlamaProvider = LocalLlamaProvider(application, llamaConfig, llamaDetector)
     private val geminiApi = GeminiApi(application, credentialManager, connectivityChecker)
     private val aiProviderRouter = AiProviderRouter(
         credentialStore = credentialManager,
         connectivityChecker = connectivityChecker,
-        primaryProvider = geminiApi,
-        secondaryProvider = localLlamaProvider,
-        hardwareProfileProvider = hardwareChecker,
-        llamaDetailProvider = { llamaDetector.detect().detailMessage }
+        primaryProvider = geminiApi
     )
     private val historyRepository: HistoryRepository = HistoryRepository(application)
 

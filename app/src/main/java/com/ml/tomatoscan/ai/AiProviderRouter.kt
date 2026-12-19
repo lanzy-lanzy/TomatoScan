@@ -9,24 +9,21 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Intelligent AI provider router orchestrating primary (Google Gemini) and secondary
- * (Local Llama offline) providers with automatic failover, connectivity recovery,
- * non-silent authentication error reporting, and infinite-loop prevention.
+ * AI provider router orchestrating primary cloud AI (Google Gemini) with automatic
+ * offline fallback to on-device YOLOv11 TFLite + [com.ml.tomatoscan.data.DiseaseKnowledgeBase].
  *
  * Routing matrix:
  * - Online + Valid Gemini API Key        -> Primary: Google Gemini
- * - Offline + Local Llama Available      -> Secondary: Local Llama (no wasted Gemini call)
- * - Gemini Transient Failure + Llama OK  -> Secondary: Local Llama
- * - Gemini Authentication Failure        -> Surface auth error transparently (never disguised as offline)
- * - No Gemini + No Local Llama           -> Return explicit Failure so pipeline/UI reports unavailability clearly
+ * - Offline                              -> On-Device YOLOv11 TFLite (0 wasted network calls)
+ * - Gemini Unconfigured                  -> On-Device YOLOv11 TFLite
+ * - Gemini Transient Failure (5xx/net)   -> Automatic fallback to On-Device YOLOv11 TFLite
+ * - Gemini Authentication Failure        -> Surface auth error transparently (never masked as offline)
+ * - Connectivity Restored                -> Automatic recovery back to Google Gemini
  */
 class AiProviderRouter(
     private val credentialStore: CredentialStore,
     private val connectivityChecker: ConnectivityChecker,
-    private val primaryProvider: DiagnosticAiProvider,
-    private val secondaryProvider: DiagnosticAiProvider,
-    private val hardwareProfileProvider: HardwareProfileProvider? = null,
-    private val llamaDetailProvider: (suspend () -> String)? = null
+    private val primaryProvider: DiagnosticAiProvider
 ) {
 
     private val _status = MutableStateFlow(AiProviderStatus())
@@ -45,18 +42,13 @@ class AiProviderRouter(
     }
 
     /**
-     * Re-evaluates API key configuration, internet connectivity, and local Llama availability,
-     * updating [status]. When connectivity is restored, automatically switches active provider
-     * back to Google Gemini (unless an unresolved authentication error exists).
+     * Re-evaluates API key configuration and internet connectivity, updating [status].
+     * When connectivity is restored, automatically switches active provider back to Google Gemini
+     * (unless an unresolved authentication error exists).
      */
     suspend fun refreshStatus(): AiProviderStatus {
         val geminiConfigured = credentialStore.hasGeminiApiKey()
         val networkAvailable = connectivityChecker.isNetworkAvailable()
-        val llamaReady = secondaryProvider.isAvailable()
-        val hwSummary = hardwareProfileProvider?.getProfile()?.summary().orEmpty()
-        val llamaDetail = llamaDetailProvider?.invoke()
-            ?: if (llamaReady) "Local Llama runtime detected and ready" else "Local Llama runtime not detected"
-
         val authError = if (geminiConfigured) lastGeminiAuthError else null
 
         val (activeProvider, message) = when {
@@ -66,15 +58,11 @@ class AiProviderRouter(
             geminiConfigured && networkAvailable -> {
                 AiProviderType.GEMINI to "Google Gemini active (Online & API key configured)"
             }
-            llamaReady -> {
-                val reason = if (!geminiConfigured) "Gemini API key not configured" else "Device offline"
-                AiProviderType.LOCAL_LLAMA to "Local Llama active ($reason)"
-            }
             geminiConfigured && !networkAvailable -> {
-                AiProviderType.ON_DEVICE_FALLBACK to "Offline — Gemini unavailable & Local Llama not installed (using on-device YOLOv11)"
+                AiProviderType.ON_DEVICE_TFLITE to "Offline — using on-device YOLOv11 TFLite (auto-recovers to Gemini when online)"
             }
             else -> {
-                AiProviderType.ON_DEVICE_FALLBACK to "No AI provider configured (using on-device YOLOv11 + Knowledge Base)"
+                AiProviderType.ON_DEVICE_TFLITE to "On-device YOLOv11 TFLite active (add a Gemini API key in Settings for cloud reports)"
             }
         }
 
@@ -83,9 +71,6 @@ class AiProviderRouter(
             geminiConfigured = geminiConfigured,
             networkAvailable = networkAvailable,
             geminiAuthError = authError,
-            llamaAvailable = llamaReady,
-            llamaStatusDetail = llamaDetail,
-            hardwareSummary = hwSummary,
             statusMessage = message
         )
         _status.value = updated
@@ -93,19 +78,18 @@ class AiProviderRouter(
     }
 
     /**
-     * Routes a diagnostic report request through primary -> secondary providers.
-     * Guarantees each provider is attempted at most once (no infinite fallback loops).
+     * Attempts diagnostic report generation with Google Gemini when configured and online.
+     * Returns [AiProviderResult.Failure] with classified error details when falling back to
+     * on-device YOLOv11 TFLite or when an authentication error occurs.
      */
     suspend fun generateDiagnosticReport(
         croppedLeaf: Bitmap,
         classification: ClassificationResult
     ): AiProviderResult<DiagnosticReport> {
-        val attemptedProviders = mutableSetOf<AiProviderType>()
         val geminiConfigured = credentialStore.hasGeminiApiKey()
         val networkAvailable = connectivityChecker.isNetworkAvailable()
 
-        // If Gemini previously failed with an auth error, avoid hammering the API repeatedly
-        // until the user updates the API key in Settings.
+        // Avoid hammering Gemini repeatedly when an unresolved auth error is already cached
         if (geminiConfigured && lastGeminiAuthError != null) {
             refreshStatus()
             return AiProviderResult.Failure(
@@ -118,8 +102,8 @@ class AiProviderRouter(
             )
         }
 
-        // 1. Primary path: Google Gemini when API key is configured AND internet is available
-        if (geminiConfigured && networkAvailable && attemptedProviders.add(AiProviderType.GEMINI)) {
+        // Primary path: Google Gemini when API key is configured AND internet is available
+        if (geminiConfigured && networkAvailable) {
             when (val primaryResult = primaryProvider.generateDiagnosticReport(croppedLeaf, classification)) {
                 is AiProviderResult.Success -> {
                     lastGeminiAuthError = null
@@ -136,7 +120,7 @@ class AiProviderRouter(
                     if (primaryResult.error.category == AiErrorCategory.AUTHENTICATION ||
                         !primaryResult.error.isFallbackEligible
                     ) {
-                        // Do NOT silently mask authentication/security errors as offline connectivity failures.
+                        // Do NOT silently mask authentication/security errors as offline connectivity failures
                         lastGeminiAuthError = primaryResult.error.userMessage
                         updateActiveStatus(
                             activeProvider = AiProviderType.NONE,
@@ -147,62 +131,47 @@ class AiProviderRouter(
                         )
                         return primaryResult
                     }
-                    // Otherwise (connectivity / timeout / rate-limit / 5xx), fall through to Local Llama
-                }
-            }
-        }
 
-        // 2. Secondary path: Local Llama offline provider (attempted at most once)
-        if (attemptedProviders.add(AiProviderType.LOCAL_LLAMA) && secondaryProvider.isAvailable()) {
-            when (val secondaryResult = secondaryProvider.generateDiagnosticReport(croppedLeaf, classification)) {
-                is AiProviderResult.Success -> {
-                    val reason = if (!networkAvailable) "Offline" else "Gemini temporarily unavailable"
+                    // Transient failure -> fall back to on-device YOLOv11 TFLite
                     updateActiveStatus(
-                        activeProvider = AiProviderType.LOCAL_LLAMA,
-                        geminiConfigured = geminiConfigured,
+                        activeProvider = AiProviderType.ON_DEVICE_TFLITE,
+                        geminiConfigured = true,
                         networkAvailable = networkAvailable,
                         authError = null,
-                        message = "Local Llama active ($reason)"
+                        message = "Gemini temporarily unavailable — using on-device YOLOv11 TFLite"
                     )
-                    return secondaryResult
-                }
-                is AiProviderResult.Failure -> {
-                    // Fall through to meaningful error below
+                    return primaryResult
                 }
             }
         }
 
-        // 3. Neither Gemini nor Local Llama succeeded -> return meaningful error
-        val unavailabilityMessage = when {
-            !geminiConfigured ->
-                "No AI provider available: Gemini API key is not configured and no local Llama runtime is installed."
-            !networkAvailable ->
-                "No AI provider available: device is offline and no local Llama runtime is installed."
-            else ->
-                "No AI provider available: Gemini is currently unreachable and no local Llama runtime is installed."
+        // Offline or Gemini unconfigured -> 0 wasted Gemini calls; fall back cleanly to on-device TFLite
+        val fallbackMessage = if (!geminiConfigured) {
+            "Gemini API key not configured — using on-device YOLOv11 TFLite."
+        } else {
+            "Device offline — using on-device YOLOv11 TFLite."
         }
 
         updateActiveStatus(
-            activeProvider = AiProviderType.ON_DEVICE_FALLBACK,
+            activeProvider = AiProviderType.ON_DEVICE_TFLITE,
             geminiConfigured = geminiConfigured,
             networkAvailable = networkAvailable,
             authError = null,
-            message = unavailabilityMessage
+            message = fallbackMessage
         )
 
         return AiProviderResult.Failure(
             error = AiProviderError(
                 category = if (!networkAvailable) AiErrorCategory.CONNECTIVITY else AiErrorCategory.MODEL_UNAVAILABLE,
-                userMessage = unavailabilityMessage,
-                isFallbackEligible = false
+                userMessage = fallbackMessage,
+                isFallbackEligible = true
             ),
-            provider = AiProviderType.NONE
+            provider = AiProviderType.ON_DEVICE_TFLITE
         )
     }
 
     /**
      * Runs optional leaf pre-validation ONLY when Gemini is configured, online, and not in auth error.
-     * Avoids unnecessary API calls when offline or unconfigured.
      */
     suspend fun validateIsTomatoLeaf(bitmap: Bitmap): AiProviderResult<Pair<Boolean, String>>? {
         if (!credentialStore.hasGeminiApiKey()) return null
@@ -232,13 +201,11 @@ class AiProviderRouter(
         authError: String?,
         message: String
     ) {
-        val current = _status.value
-        _status.value = current.copy(
+        _status.value = AiProviderStatus(
             activeProvider = activeProvider,
             geminiConfigured = geminiConfigured,
             networkAvailable = networkAvailable,
             geminiAuthError = authError,
-            llamaAvailable = activeProvider == AiProviderType.LOCAL_LLAMA || current.llamaAvailable,
             statusMessage = message
         )
     }

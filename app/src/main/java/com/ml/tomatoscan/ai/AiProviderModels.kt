@@ -10,9 +10,8 @@ import android.os.Build
  */
 enum class AiProviderType(val displayName: String) {
     GEMINI("Google Gemini"),
-    LOCAL_LLAMA("Local Llama (Offline)"),
-    ON_DEVICE_FALLBACK("On-Device YOLOv11 + Knowledge Base"),
-    NONE("No AI Provider Available")
+    ON_DEVICE_TFLITE("On-Device YOLOv11 TFLite"),
+    NONE("Gemini Auth Error")
 }
 
 /**
@@ -26,7 +25,6 @@ enum class AiErrorCategory {
     TIMEOUT,
     SERVER_ERROR,
     MODEL_UNAVAILABLE,
-    HARDWARE_UNSUPPORTED,
     INVALID_RESPONSE,
     UNKNOWN
 }
@@ -61,15 +59,11 @@ sealed class AiProviderResult<out T> {
  * Observable snapshot of AI provider configuration, connectivity, and active selection.
  */
 data class AiProviderStatus(
-    val activeProvider: AiProviderType = AiProviderType.ON_DEVICE_FALLBACK,
+    val activeProvider: AiProviderType = AiProviderType.ON_DEVICE_TFLITE,
     val geminiConfigured: Boolean = false,
     val networkAvailable: Boolean = false,
     val geminiAuthError: String? = null,
-    val llamaAvailable: Boolean = false,
-    val llamaModelName: String? = null,
-    val llamaStatusDetail: String = "Not checked",
-    val hardwareSummary: String = "",
-    val statusMessage: String = "Checking AI providers..."
+    val statusMessage: String = "Checking AI provider status..."
 )
 
 /**

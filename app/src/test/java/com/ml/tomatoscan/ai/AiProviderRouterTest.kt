@@ -7,7 +7,6 @@ import com.ml.tomatoscan.models.DiseaseClass
 import com.ml.tomatoscan.security.CredentialStore
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -74,42 +73,34 @@ class AiProviderRouterTest {
         val gemini = FakeProvider(AiProviderType.GEMINI, true) {
             AiProviderResult.Success(sampleReport("Google Gemini"), AiProviderType.GEMINI)
         }
-        val llama = FakeProvider(AiProviderType.LOCAL_LLAMA, true) {
-            AiProviderResult.Success(sampleReport("Local Llama"), AiProviderType.LOCAL_LLAMA)
-        }
 
-        val router = AiProviderRouter(creds, { true }, gemini, llama)
+        val router = AiProviderRouter(creds, { true }, gemini)
         val result = router.generateDiagnosticReport(sampleBitmap(), sampleClassification())
 
         assertTrue(result is AiProviderResult.Success)
         assertEquals(AiProviderType.GEMINI, (result as AiProviderResult.Success).provider)
         assertEquals(1, gemini.callCount)
-        assertEquals(0, llama.callCount)
         assertEquals(AiProviderType.GEMINI, router.status.value.activeProvider)
     }
 
     @Test
-    fun offlineWithLocalLlamaAvailable_usesLlamaWithoutCallingGemini() = runBlocking {
+    fun offline_fallsBackToOnDeviceTfliteWithoutCallingGemini() = runBlocking {
         val creds = FakeCredentialStore("AIzaSyValidTestKey123456789012345678")
         val gemini = FakeProvider(AiProviderType.GEMINI, true) {
             AiProviderResult.Success(sampleReport("Google Gemini"), AiProviderType.GEMINI)
         }
-        val llama = FakeProvider(AiProviderType.LOCAL_LLAMA, true) {
-            AiProviderResult.Success(sampleReport("Local Llama"), AiProviderType.LOCAL_LLAMA)
-        }
 
-        val router = AiProviderRouter(creds, { false }, gemini, llama)
+        val router = AiProviderRouter(creds, { false }, gemini)
         val result = router.generateDiagnosticReport(sampleBitmap(), sampleClassification())
 
-        assertTrue(result is AiProviderResult.Success)
-        assertEquals(AiProviderType.LOCAL_LLAMA, (result as AiProviderResult.Success).provider)
+        assertTrue(result is AiProviderResult.Failure)
+        assertEquals(AiProviderType.ON_DEVICE_TFLITE, (result as AiProviderResult.Failure).provider)
         assertEquals("Gemini must not be called when offline", 0, gemini.callCount)
-        assertEquals(1, llama.callCount)
-        assertEquals(AiProviderType.LOCAL_LLAMA, router.status.value.activeProvider)
+        assertEquals(AiProviderType.ON_DEVICE_TFLITE, router.status.value.activeProvider)
     }
 
     @Test
-    fun geminiConnectivityFailure_fallsBackToLocalLlama() = runBlocking {
+    fun geminiTransientFailure_fallsBackToOnDeviceTflite() = runBlocking {
         val creds = FakeCredentialStore("AIzaSyValidTestKey123456789012345678")
         val gemini = FakeProvider(AiProviderType.GEMINI, true) {
             AiProviderResult.Failure(
@@ -117,21 +108,18 @@ class AiProviderRouterTest {
                 AiProviderType.GEMINI
             )
         }
-        val llama = FakeProvider(AiProviderType.LOCAL_LLAMA, true) {
-            AiProviderResult.Success(sampleReport("Local Llama"), AiProviderType.LOCAL_LLAMA)
-        }
 
-        val router = AiProviderRouter(creds, { true }, gemini, llama)
+        val router = AiProviderRouter(creds, { true }, gemini)
         val result = router.generateDiagnosticReport(sampleBitmap(), sampleClassification())
 
-        assertTrue(result is AiProviderResult.Success)
-        assertEquals(AiProviderType.LOCAL_LLAMA, (result as AiProviderResult.Success).provider)
+        assertTrue(result is AiProviderResult.Failure)
+        assertEquals(AiErrorCategory.TIMEOUT, (result as AiProviderResult.Failure).error.category)
         assertEquals(1, gemini.callCount)
-        assertEquals(1, llama.callCount)
+        assertEquals(AiProviderType.ON_DEVICE_TFLITE, router.status.value.activeProvider)
     }
 
     @Test
-    fun geminiAuthenticationFailure_doesNotSilentlyFallBack_andPreventsRepeatedCallsUntilKeyUpdated() = runBlocking {
+    fun geminiAuthenticationFailure_isSurfacedExplicitly_andPreventsRepeatedCallsUntilKeyUpdated() = runBlocking {
         val creds = FakeCredentialStore("AIzaSyExpiredInvalidKey12345678901234")
         val gemini = FakeProvider(AiProviderType.GEMINI, true) {
             AiProviderResult.Failure(
@@ -139,16 +127,13 @@ class AiProviderRouterTest {
                 AiProviderType.GEMINI
             )
         }
-        val llama = FakeProvider(AiProviderType.LOCAL_LLAMA, true) {
-            AiProviderResult.Success(sampleReport("Local Llama"), AiProviderType.LOCAL_LLAMA)
-        }
 
-        val router = AiProviderRouter(creds, { true }, gemini, llama)
+        val router = AiProviderRouter(creds, { true }, gemini)
         val first = router.generateDiagnosticReport(sampleBitmap(), sampleClassification())
 
         assertTrue(first is AiProviderResult.Failure)
         assertEquals(AiErrorCategory.AUTHENTICATION, (first as AiProviderResult.Failure).error.category)
-        assertEquals("Auth failure must not silently fall back to Llama", 0, llama.callCount)
+        assertEquals(AiProviderType.NONE, router.status.value.activeProvider)
         assertNotNull(router.status.value.geminiAuthError)
 
         // Second call should NOT hammer Gemini again while auth error is unresolved
@@ -174,15 +159,13 @@ class AiProviderRouterTest {
         val gemini = FakeProvider(AiProviderType.GEMINI, true) {
             AiProviderResult.Success(sampleReport("Google Gemini"), AiProviderType.GEMINI)
         }
-        val llama = FakeProvider(AiProviderType.LOCAL_LLAMA, true) {
-            AiProviderResult.Success(sampleReport("Local Llama"), AiProviderType.LOCAL_LLAMA)
-        }
 
-        val router = AiProviderRouter(creds, { online }, gemini, llama)
+        val router = AiProviderRouter(creds, { online }, gemini)
 
-        // Offline -> uses Llama
+        // Offline -> uses On-Device TFLite
         val offlineRes = router.generateDiagnosticReport(sampleBitmap(), sampleClassification())
-        assertEquals(AiProviderType.LOCAL_LLAMA, (offlineRes as AiProviderResult.Success).provider)
+        assertEquals(AiProviderType.ON_DEVICE_TFLITE, (offlineRes as AiProviderResult.Failure).provider)
+        assertEquals(AiProviderType.ON_DEVICE_TFLITE, router.status.value.activeProvider)
 
         // Connectivity restored -> automatically switches back to Gemini
         online = true
@@ -194,7 +177,7 @@ class AiProviderRouterTest {
     }
 
     @Test
-    fun noGeminiAndNoLocalLlama_returnsMeaningfulError_andNeverLoops() = runBlocking {
+    fun noGeminiKeyConfigured_usesOnDeviceTfliteWithoutApiCalls() = runBlocking {
         val creds = FakeCredentialStore(null)
         val gemini = FakeProvider(AiProviderType.GEMINI, false) {
             AiProviderResult.Failure(
@@ -202,53 +185,13 @@ class AiProviderRouterTest {
                 AiProviderType.GEMINI
             )
         }
-        val llama = FakeProvider(AiProviderType.LOCAL_LLAMA, false) {
-            AiProviderResult.Failure(
-                AiProviderError(AiErrorCategory.MODEL_UNAVAILABLE, "No runtime", true),
-                AiProviderType.LOCAL_LLAMA
-            )
-        }
 
-        val router = AiProviderRouter(creds, { false }, gemini, llama)
+        val router = AiProviderRouter(creds, { true }, gemini)
         val result = router.generateDiagnosticReport(sampleBitmap(), sampleClassification())
 
         assertTrue(result is AiProviderResult.Failure)
-        val err = (result as AiProviderResult.Failure).error
-        assertTrue(err.userMessage.contains("No AI provider available"))
+        assertEquals(AiProviderType.ON_DEVICE_TFLITE, (result as AiProviderResult.Failure).provider)
         assertEquals(0, gemini.callCount)
-        assertEquals(0, llama.callCount)
-    }
-
-    @Test
-    fun bothProvidersFail_eachAttemptedAtMostOnce_preventingInfiniteLoops() = runBlocking {
-        val creds = FakeCredentialStore("AIzaSyValidTestKey123456789012345678")
-        val gemini = FakeProvider(AiProviderType.GEMINI, true) {
-            AiProviderResult.Failure(
-                AiProviderError(AiErrorCategory.SERVER_ERROR, "503", isFallbackEligible = true),
-                AiProviderType.GEMINI
-            )
-        }
-        val llama = FakeProvider(AiProviderType.LOCAL_LLAMA, true) {
-            AiProviderResult.Failure(
-                AiProviderError(AiErrorCategory.INVALID_RESPONSE, "Bad response", isFallbackEligible = true),
-                AiProviderType.LOCAL_LLAMA
-            )
-        }
-
-        val router = AiProviderRouter(creds, { true }, gemini, llama)
-        val result = router.generateDiagnosticReport(sampleBitmap(), sampleClassification())
-
-        assertTrue(result is AiProviderResult.Failure)
-        assertEquals(1, gemini.callCount)
-        assertEquals(1, llama.callCount)
-    }
-
-    @Test
-    fun hardwareProfile_evaluatesRamThresholds() {
-        val capable = DeviceHardwareProfile(totalRamMb = 6144, availableRamMb = 2400, cpuCores = 8, isLowRamDevice = false)
-        val lowRam = DeviceHardwareProfile(totalRamMb = 2048, availableRamMb = 600, cpuCores = 4, isLowRamDevice = true)
-
-        assertTrue(capable.isSuitableForLocalLlama)
-        assertFalse(lowRam.isSuitableForLocalLlama)
+        assertEquals(AiProviderType.ON_DEVICE_TFLITE, router.status.value.activeProvider)
     }
 }

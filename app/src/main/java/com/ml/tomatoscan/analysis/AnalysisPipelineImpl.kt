@@ -8,10 +8,6 @@ import com.ml.tomatoscan.ai.AiProviderResult
 import com.ml.tomatoscan.ai.AiProviderRouter
 import com.ml.tomatoscan.ai.AiProviderType
 import com.ml.tomatoscan.ai.AndroidConnectivityChecker
-import com.ml.tomatoscan.ai.AndroidHardwareChecker
-import com.ml.tomatoscan.ai.LlamaConfig
-import com.ml.tomatoscan.ai.LlamaRuntimeDetector
-import com.ml.tomatoscan.ai.LocalLlamaProvider
 import com.ml.tomatoscan.data.GeminiApi
 import com.ml.tomatoscan.data.ResultCache
 import com.ml.tomatoscan.ml.ClassificationResult
@@ -53,19 +49,11 @@ class AnalysisPipelineImpl(
     aiProviderRouter: AiProviderRouter? = null
 ) : AnalysisPipeline {
 
-    private val router: AiProviderRouter = aiProviderRouter ?: run {
-        val llamaConfig = LlamaConfig(context)
-        val llamaDetector = LlamaRuntimeDetector(context, llamaConfig, AndroidHardwareChecker(context))
-        val localLlama = LocalLlamaProvider(context, llamaConfig, llamaDetector)
-        AiProviderRouter(
-            credentialStore = SecureCredentialManager(context),
-            connectivityChecker = AndroidConnectivityChecker(context),
-            primaryProvider = geminiApi,
-            secondaryProvider = localLlama,
-            hardwareProfileProvider = AndroidHardwareChecker(context),
-            llamaDetailProvider = { llamaDetector.detect().detailMessage }
-        )
-    }
+    private val router: AiProviderRouter = aiProviderRouter ?: AiProviderRouter(
+        credentialStore = SecureCredentialManager(context),
+        connectivityChecker = AndroidConnectivityChecker(context),
+        primaryProvider = geminiApi
+    )
     
     companion object {
         private const val TAG = "AnalysisPipeline"
@@ -527,7 +515,7 @@ class AnalysisPipelineImpl(
             isUncertain = classificationResult.confidence < CONFIDENCE_THRESHOLD,
             timestamp = System.currentTimeMillis(),
             modelVersion = com.ml.tomatoscan.config.ModelConfig.MODEL_VERSION,
-            aiProvider = AiProviderType.ON_DEVICE_FALLBACK.displayName
+            aiProvider = AiProviderType.ON_DEVICE_TFLITE.displayName
         )
     }
 }

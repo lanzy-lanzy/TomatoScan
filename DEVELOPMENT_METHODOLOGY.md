@@ -53,7 +53,6 @@ Based on repository evidence (35+ Git commits across `main` and feature branches
   - Added `SecureCredentialManager` using OS-managed **Android Keystore** AES-256-GCM authenticated encryption, with on-demand decryption and zero static plaintext caching.
   - Excluded `tomatoscan_secure_credentials.xml` from Android cloud backup and device transfer (`backup_rules.xml`, `data_extraction_rules.xml`).
   - Added `CredentialSanitizer` to scrub API keys and bearer tokens from logs and exception messages.
-  - Restricted local Llama runtime probing to loopback (`127.0.0.1` / `localhost` / `::1`) to prevent accidental data exfiltration.
 
 ### 2.8 Maintenance and Improvement Processes
 - **Verified**: Explicit Room database migrations (`MIGRATION_1_2`, `MIGRATION_2_3`) to preserve user scan history across schema updates; backward-compatible JSON serialization in `DiagnosticReportConverter`.

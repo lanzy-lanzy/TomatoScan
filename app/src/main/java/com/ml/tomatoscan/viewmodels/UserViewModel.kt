@@ -6,7 +6,6 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.ml.tomatoscan.ai.LlamaConfig
 import com.ml.tomatoscan.security.CredentialStore
 import com.ml.tomatoscan.security.SecureCredentialManager
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -15,8 +14,7 @@ import kotlinx.coroutines.launch
 
 class UserViewModel(
     application: Application,
-    private val credentialStore: CredentialStore = SecureCredentialManager(application),
-    private val llamaConfig: LlamaConfig = LlamaConfig(application)
+    private val credentialStore: CredentialStore = SecureCredentialManager(application)
 ) : ViewModel() {
 
     private val sharedPreferences = application.getSharedPreferences("user_prefs", Context.MODE_PRIVATE)
@@ -49,13 +47,6 @@ class UserViewModel(
 
     private val _geminiKeyStatus = MutableStateFlow(credentialStore.getMaskedKeyStatus())
     val geminiKeyStatus: StateFlow<String> = _geminiKeyStatus
-
-    // Local Llama configuration
-    private val _llamaEndpointUrl = MutableStateFlow(llamaConfig.getEndpointUrl())
-    val llamaEndpointUrl: StateFlow<String> = _llamaEndpointUrl
-
-    private val _llamaModelName = MutableStateFlow(llamaConfig.getPreferredModel())
-    val llamaModelName: StateFlow<String> = _llamaModelName
 
     init {
         loadUserName()
@@ -107,13 +98,6 @@ class UserViewModel(
     fun clearGeminiApiKey() {
         credentialStore.clearGeminiApiKey()
         refreshCredentialState()
-    }
-
-    fun updateLlamaConfig(endpointUrl: String, modelName: String) {
-        llamaConfig.setEndpointUrl(endpointUrl)
-        llamaConfig.setPreferredModel(modelName)
-        _llamaEndpointUrl.value = llamaConfig.getEndpointUrl()
-        _llamaModelName.value = llamaConfig.getPreferredModel()
     }
 
     fun updateUserProfilePictureUri(uri: Uri?) {
@@ -172,14 +156,11 @@ class UserViewModel(
                 apply()
             }
             credentialStore.clearGeminiApiKey()
-            llamaConfig.resetDefaults()
             // Reset to defaults
             _userName.value = "Gerlan"
             _userProfilePictureUri.value = null
             _themeMode.value = "system"
             _appLanguage.value = "system"
-            _llamaEndpointUrl.value = llamaConfig.getEndpointUrl()
-            _llamaModelName.value = llamaConfig.getPreferredModel()
             refreshCredentialState()
         }
     }
