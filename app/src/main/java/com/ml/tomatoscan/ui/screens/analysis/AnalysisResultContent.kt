@@ -123,17 +123,14 @@ fun ScanResultDetails(scanResult: ScanResult?) {
         )
         Spacer(modifier = Modifier.height(12.dp))
 
-        // --- Accurate Confidence Calculation ---
-        val rawConfidence = scanResult?.confidence ?: 0f
-        val displayConfidence = when {
-            rawConfidence > 1.0f -> rawConfidence.coerceAtMost(100f).toInt() // Already percent, cap at 100
-            else -> (rawConfidence * 100).toInt().coerceAtMost(100)
-        }
+        // --- Accurate Confidence Calculation (consistent with History & Report) ---
+        val displayConfidence = scanResult?.confidencePercentage ?: 0f
+        val formattedConfidence = scanResult?.formattedConfidence ?: "0.0%"
 
         // --- Confidence Color Coding ---
         val (confidenceColor, confidenceLabel, confidenceIcon) = when {
-            displayConfidence >= 80 -> Triple(Color(0xFF388E3C), "High Reliability", "\uD83C\uDF45") // Tomato
-            displayConfidence >= 50 -> Triple(Color(0xFFFFA000), "Medium Reliability", "\uD83D\uDD36") // Orange
+            displayConfidence >= 80f -> Triple(Color(0xFF388E3C), "High Reliability", "\uD83C\uDF45") // Tomato
+            displayConfidence >= 50f -> Triple(Color(0xFFFFA000), "Medium Reliability", "\uD83D\uDD36") // Orange
             else -> Triple(Color(0xFFD32F2F), "Low Reliability", "\u26A0\uFE0F") // Red, Warning
         }
 
@@ -151,7 +148,7 @@ fun ScanResultDetails(scanResult: ScanResult?) {
                 Text(confidenceIcon, fontSize = MaterialTheme.typography.titleLarge.fontSize)
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Confidence: $displayConfidence%",
+                    text = "Confidence: $formattedConfidence",
                     style = MaterialTheme.typography.titleLarge,
                     color = confidenceColor,
                     fontWeight = FontWeight.Bold
@@ -167,7 +164,7 @@ fun ScanResultDetails(scanResult: ScanResult?) {
         }
 
         // --- Confidence Warning for Low Reliability ---
-        if (displayConfidence < 50) {
+        if (displayConfidence < 50f) {
             Card(
                 colors = CardDefaults.cardColors(containerColor = Color(0xFFFFCDD2)), // Light tomato red
                 shape = RoundedCornerShape(18.dp),

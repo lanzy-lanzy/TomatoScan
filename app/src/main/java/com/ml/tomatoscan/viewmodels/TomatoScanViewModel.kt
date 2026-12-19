@@ -131,24 +131,33 @@ class TomatoScanViewModel(application: Application) : AndroidViewModel(applicati
                     // Map AnalysisResult to ScanResult
                     val diagnosticReport = pipelineResult.diagnosticReport
                     val classificationResult = pipelineResult.classificationResult
+                    val resolvedConfidence = classificationResult?.confidence
+                        ?: Regex("(\\d+(?:\\.\\d+)?)\\s*%")
+                            .find(diagnosticReport.confidenceLevel)
+                            ?.groupValues
+                            ?.getOrNull(1)
+                            ?.toFloatOrNull()
+                            ?.div(100f)
+                            ?.coerceIn(0f, 1f)
+                        ?: 0f
                     
                     // Convert to legacy quality format for UI compatibility
                     val quality = when {
                         diagnosticReport.isUncertain -> "Uncertain"
                         diagnosticReport.diseaseName.equals("Healthy", ignoreCase = true) -> "Excellent"
-                        classificationResult?.confidence ?: 0f >= 0.9f -> "Excellent"
-                        classificationResult?.confidence ?: 0f >= 0.75f -> "Good"
-                        classificationResult?.confidence ?: 0f >= 0.6f -> "Fair"
+                        resolvedConfidence >= 0.9f -> "Excellent"
+                        resolvedConfidence >= 0.75f -> "Good"
+                        resolvedConfidence >= 0.6f -> "Fair"
                         else -> "Poor"
                     }
                     
                     val result = ScanResult(
                         imageUrl = imageUri.toString(),
                         quality = quality,
-                        confidence = classificationResult?.confidence ?: 0f,
+                        confidence = resolvedConfidence,
                         timestamp = Date().time,
                         diseaseDetected = diagnosticReport.diseaseName,
-                        severity = determineSeverity(diagnosticReport.diseaseName, classificationResult?.confidence ?: 0f),
+                        severity = determineSeverity(diagnosticReport.diseaseName, resolvedConfidence),
                         description = diagnosticReport.fullReport,
                         recommendations = parseRecommendations(diagnosticReport.managementRecommendation),
                         treatmentOptions = listOf("Follow management recommendations from diagnostic report"),

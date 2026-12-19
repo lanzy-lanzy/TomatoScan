@@ -27,6 +27,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import android.util.Log
@@ -146,6 +148,7 @@ fun HistoryScreen(
     selectedScanResult?.let { scanResult ->
         ScanResultDetailDialog(
             scanResult = scanResult,
+            imageLoader = viewModel.imageLoader,
             onDismiss = { selectedScanResult = null }
         )
     }
@@ -365,8 +368,9 @@ fun HistoryItem(
                 Spacer(modifier = Modifier.height(4.dp))
                 
                 Text(
-                    text = "Confidence: ${String.format("%.1f", scanResult.confidence)}%",
+                    text = "Confidence: ${scanResult.formattedConfidence}",
                     style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 
@@ -431,115 +435,372 @@ fun SeverityChip(severity: String) {
 @Composable
 fun ScanResultDetailDialog(
     scanResult: ScanResult,
+    imageLoader: ImageLoader,
     onDismiss: () -> Unit
 ) {
-    val dateFormat = remember { SimpleDateFormat("EEEE, MMM dd, yyyy 'at' HH:mm", Locale.getDefault()) }
-    
-    AlertDialog(
+    val context = LocalContext.current
+    val dateFormat = remember { SimpleDateFormat("EEE, MMM dd, yyyy • HH:mm", Locale.getDefault()) }
+    val diseaseColor = getHistoryDiseaseColor(scanResult.severity)
+    val displayName = scanResult.diagnosticReport?.diseaseName?.takeIf { it.isNotBlank() }
+        ?: if (scanResult.diseaseDetected.isNotEmpty() && scanResult.diseaseDetected != "Unknown")
+            scanResult.diseaseDetected else scanResult.quality
+
+    val confidencePercent = scanResult.confidencePercentage
+    val (confidenceColor, reliabilityLabel) = when {
+        confidencePercent >= 80f -> Pair(Color(0xFF2E7D32), "High Reliability")
+        confidencePercent >= 50f -> Pair(Color(0xFFEF6C00), "Medium Reliability")
+        else -> Pair(Color(0xFFC62828), "Low Reliability")
+    }
+
+    Dialog(
         onDismissRequest = onDismiss,
-        title = {
-            Text(
-                    stringResource(id = com.ml.tomatoscan.R.string.history_details_title),
-                    fontWeight = FontWeight.Bold
-                )
-        },
-        text = {
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                item {
-                    // Image
-                    AsyncImage(
-                        model = ImageRequest.Builder(LocalContext.current)
-                            .data(scanResult.imageUrl)
-                            .memoryCacheKey("history_${scanResult.timestamp}")
-                            .diskCacheKey("history_${scanResult.timestamp}")
-                            .crossfade(true)
-                            .build(),
-                        contentDescription = "Scanned tomato leaf",
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(200.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant),
-                        contentScale = ContentScale.Crop
-                    )
-                }
-                
-                // Show diagnostic report if available
-                scanResult.diagnosticReport?.let { report ->
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .heightIn(max = 760.dp),
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.background,
+            tonalElevation = 6.dp,
+            shadowElevation = 16.dp
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // Scrollable modal body
+                LazyColumn(
+                    modifier = Modifier.weight(1f, fill = false),
+                    contentPadding = PaddingValues(bottom = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    // Edge-to-edge Hero Image Header with gradient overlay & floating controls
                     item {
-                        DiagnosticReportCard(
-                            diagnosticReport = report,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-                
-                item {
-                    // Basic Info
-                    Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant
-                        )
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(230.dp)
                         ) {
-                            if (scanResult.diseaseDetected.isNotEmpty() && scanResult.diseaseDetected != "Unknown") {
-                                DetailRow(stringResource(id = com.ml.tomatoscan.R.string.label_disease), scanResult.diseaseDetected)
-                                DetailRow(stringResource(id = com.ml.tomatoscan.R.string.label_severity), scanResult.severity)
-                            } else {
-                                DetailRow(stringResource(id = com.ml.tomatoscan.R.string.label_quality), scanResult.quality)
+                            AsyncImage(
+                                model = ImageRequest.Builder(context)
+                                    .data(scanResult.imageUrl)
+                                    .memoryCacheKey("history_${scanResult.timestamp}")
+                                    .diskCacheKey("history_${scanResult.timestamp}")
+                                    .crossfade(true)
+                                    .build(),
+                                imageLoader = imageLoader,
+                                contentDescription = "Scanned tomato leaf",
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop
+                            )
+
+                            // Top subtle vignette + bottom rich gradient scrim for text legibility
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            colorStops = arrayOf(
+                                                0.0f to Color.Black.copy(alpha = 0.35f),
+                                                0.35f to Color.Transparent,
+                                                0.65f to Color.Black.copy(alpha = 0.45f),
+                                                1.0f to Color.Black.copy(alpha = 0.85f)
+                                            )
+                                        )
+                                    )
+                            )
+
+                            // Top-left TFLite Model Badge
+                            Surface(
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(14.dp),
+                                shape = RoundedCornerShape(50),
+                                color = Color.Black.copy(alpha = 0.55f),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Memory,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "TFLite AI",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
                             }
-                            DetailRow(stringResource(id = com.ml.tomatoscan.R.string.label_confidence), "${String.format("%.1f", scanResult.confidence)}%")
-                            DetailRow(stringResource(id = com.ml.tomatoscan.R.string.label_date), dateFormat.format(scanResult.timestamp))
-                            
-                            if (scanResult.description.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    stringResource(id = com.ml.tomatoscan.R.string.label_description),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold
+
+                            // Top-right Floating Close Button
+                            Surface(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(14.dp)
+                                    .size(36.dp)
+                                    .clickable(onClick = onDismiss),
+                                shape = CircleShape,
+                                color = Color.Black.copy(alpha = 0.55f),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f))
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = stringResource(id = com.ml.tomatoscan.R.string.common_close_btn),
+                                        tint = Color.White,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+
+                            // Bottom-left Disease Title, Severity Pill & Timestamp
+                            Column(
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 16.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = displayName,
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = Color.White,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (scanResult.severity.isNotEmpty() && scanResult.severity != "Unknown") {
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = diseaseColor,
+                                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f))
+                                        ) {
+                                            Text(
+                                                text = scanResult.severity,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color.White,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Default.Schedule,
+                                        contentDescription = null,
+                                        tint = Color.White.copy(alpha = 0.85f),
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = dateFormat.format(Date(scanResult.timestamp)),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color.White.copy(alpha = 0.88f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Confidence & Reliability Meter Card
+                    item {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp),
+                            shape = RoundedCornerShape(20.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            shadowElevation = 2.dp
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .clip(CircleShape)
+                                                .background(confidenceColor.copy(alpha = 0.14f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Verified,
+                                                contentDescription = null,
+                                                tint = confidenceColor,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Column {
+                                            Text(
+                                                text = stringResource(id = com.ml.tomatoscan.R.string.label_confidence),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Text(
+                                                text = scanResult.formattedConfidence,
+                                                style = MaterialTheme.typography.titleLarge,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = confidenceColor
+                                            )
+                                        }
+                                    }
+
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = confidenceColor.copy(alpha = 0.12f)
+                                    ) {
+                                        Text(
+                                            text = reliabilityLabel,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = confidenceColor
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(12.dp))
+
+                                LinearProgressIndicator(
+                                    progress = { (confidencePercent / 100f).coerceIn(0f, 1f) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(8.dp)
+                                        .clip(RoundedCornerShape(50)),
+                                    color = confidenceColor,
+                                    trackColor = confidenceColor.copy(alpha = 0.16f)
                                 )
-                                Text(
-                                    scanResult.description,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        }
+                    }
+
+                    // Formal Diagnostic Report Card (if available)
+                    scanResult.diagnosticReport?.let { report ->
+                        item {
+                            Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                                DiagnosticReportCard(
+                                    diagnosticReport = report,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    } ?: run {
+                        if (scanResult.description.isNotEmpty()) {
+                            item {
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 18.dp),
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                ) {
+                                    Column(modifier = Modifier.padding(16.dp)) {
+                                        Text(
+                                            text = stringResource(id = com.ml.tomatoscan.R.string.label_description),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Text(
+                                            text = scanResult.description,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Recommendations
+                    if (scanResult.recommendations.isNotEmpty()) {
+                        item {
+                            Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                                DetailSection(
+                                    title = stringResource(id = com.ml.tomatoscan.R.string.label_recommendations),
+                                    items = scanResult.recommendations,
+                                    icon = Icons.Default.Lightbulb,
+                                    accentColor = Color(0xFFF57C00)
+                                )
+                            }
+                        }
+                    }
+
+                    // Treatment Options
+                    if (scanResult.treatmentOptions.isNotEmpty()) {
+                        item {
+                            Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                                DetailSection(
+                                    title = stringResource(id = com.ml.tomatoscan.R.string.label_treatment_options),
+                                    items = scanResult.treatmentOptions,
+                                    icon = Icons.Default.LocalHospital,
+                                    accentColor = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+
+                    // Prevention Measures
+                    if (scanResult.preventionMeasures.isNotEmpty()) {
+                        item {
+                            Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                                DetailSection(
+                                    title = stringResource(id = com.ml.tomatoscan.R.string.label_prevention_measures),
+                                    items = scanResult.preventionMeasures,
+                                    icon = Icons.Default.Shield,
+                                    accentColor = Color(0xFF2E7D32)
                                 )
                             }
                         }
                     }
                 }
-                
-                // Recommendations
-                if (scanResult.recommendations.isNotEmpty()) {
-                    item {
-                        DetailSection(stringResource(id = com.ml.tomatoscan.R.string.label_recommendations), scanResult.recommendations, Icons.Default.Lightbulb)
+
+                // Sticky Footer Bar
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surface)
+                        .padding(horizontal = 18.dp, vertical = 14.dp)
+                ) {
+                    Button(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary
+                        )
+                    ) {
+                        Text(
+                            text = stringResource(id = com.ml.tomatoscan.R.string.common_close_btn),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
-                
-                // Treatment Options
-                if (scanResult.treatmentOptions.isNotEmpty()) {
-                    item {
-                        DetailSection(stringResource(id = com.ml.tomatoscan.R.string.label_treatment_options), scanResult.treatmentOptions, Icons.Default.LocalHospital)
-                    }
-                }
-                
-                // Prevention Measures
-                if (scanResult.preventionMeasures.isNotEmpty()) {
-                    item {
-                        DetailSection(stringResource(id = com.ml.tomatoscan.R.string.label_prevention_measures), scanResult.preventionMeasures, Icons.Default.Shield)
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(id = com.ml.tomatoscan.R.string.common_close_btn))
             }
         }
-    )
+    }
 }
 
 @Composable
@@ -562,48 +823,63 @@ fun DetailRow(label: String, value: String) {
 }
 
 @Composable
-fun DetailSection(title: String, items: List<String>, icon: androidx.compose.ui.graphics.vector.ImageVector) {
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant
-        )
+fun DetailSection(
+    title: String,
+    items: List<String>,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    accentColor: Color = MaterialTheme.colorScheme.primary
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shadowElevation = 1.dp
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    icon,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                    tint = MaterialTheme.colorScheme.primary
-                )
-                Spacer(modifier = Modifier.width(8.dp))
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(accentColor.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = accentColor
+                    )
+                }
+                Spacer(modifier = Modifier.width(10.dp))
                 Text(
-                    title,
+                    text = title,
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
-            
-            Spacer(modifier = Modifier.height(8.dp))
-            
-            items.forEach { item ->
-                Row(
-                    modifier = Modifier.padding(vertical = 2.dp)
-                ) {
-                    Text(
-                        "• ",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        item,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items.forEach { item ->
+                    Row(verticalAlignment = Alignment.Top) {
+                        Box(
+                            modifier = Modifier
+                                .padding(top = 7.dp)
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(accentColor)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = item,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }

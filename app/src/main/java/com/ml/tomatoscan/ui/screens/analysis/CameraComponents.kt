@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -40,17 +41,20 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
@@ -69,6 +73,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.io.File
 import java.text.SimpleDateFormat
@@ -87,8 +92,25 @@ fun CameraPreview(
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val context = LocalContext.current
-    val imageCapture = remember { ImageCapture.Builder().build() }
+    val imageCapture = remember {
+        ImageCapture.Builder()
+            .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+            .build()
+    }
     var showGuide by remember { mutableStateOf(false) }
+    var isCameraReady by remember { mutableStateOf(false) }
+    var isCapturing by remember { mutableStateOf(false) }
+    var boundCameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+
+    DisposableEffect(lifecycleOwner) {
+        onDispose {
+            try {
+                boundCameraProvider?.unbindAll()
+            } catch (e: Exception) {
+                Log.e("CameraPreview", "Failed to unbind camera", e)
+            }
+        }
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
         AndroidView(
@@ -98,20 +120,35 @@ fun CameraPreview(
                 }
                 val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
                 cameraProviderFuture.addListener({
-                    val cameraProvider = cameraProviderFuture.get()
-                    val preview = Preview.Builder().build().also {
-                        it.setSurfaceProvider(previewView.surfaceProvider)
-                    }
                     try {
+                        val cameraProvider = cameraProviderFuture.get()
+                        boundCameraProvider = cameraProvider
+                        val preview = Preview.Builder().build().also {
+                            it.setSurfaceProvider(previewView.surfaceProvider)
+                        }
+                        val resolvedSelector = when {
+                            cameraProvider.hasCamera(cameraSelector) -> cameraSelector
+                            cameraProvider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA) -> CameraSelector.DEFAULT_BACK_CAMERA
+                            cameraProvider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA) -> CameraSelector.DEFAULT_FRONT_CAMERA
+                            else -> cameraSelector
+                        }
                         cameraProvider.unbindAll()
                         cameraProvider.bindToLifecycle(
                             lifecycleOwner,
-                            cameraSelector,
+                            resolvedSelector,
                             preview,
                             imageCapture
                         )
+                        isCameraReady = true
                     } catch (e: Exception) {
                         Log.e("CameraPreview", "Use case binding failed", e)
+                        onError(
+                            ImageCaptureException(
+                                ImageCapture.ERROR_CAMERA_CLOSED,
+                                "Unable to start camera: ${e.message}",
+                                e
+                            )
+                        )
                     }
                 }, ContextCompat.getMainExecutor(ctx))
                 previewView
@@ -150,6 +187,7 @@ fun CameraPreview(
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
                 .padding(bottom = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -163,19 +201,29 @@ fun CameraPreview(
                     .padding(horizontal = 16.dp, vertical = 8.dp)
             ) {
                 Text(
-                    text = "Position tomato within the frame",
+                    text = if (isCapturing) "Capturing..." else "Position tomato within the frame",
                     color = Color.White,
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Bold
                 )
             }
             CaptureButton(
+                enabled = isCameraReady && !isCapturing,
+                isCapturing = isCapturing,
                 onClick = {
+                    if (!isCameraReady || isCapturing) return@CaptureButton
+                    isCapturing = true
                     takePhoto(
                         context = context,
                         imageCapture = imageCapture,
-                        onImageCaptured = onImageCaptured,
-                        onError = onError
+                        onImageCaptured = { uri ->
+                            isCapturing = false
+                            onImageCaptured(uri)
+                        },
+                        onError = { exc ->
+                            isCapturing = false
+                            onError(exc)
+                        }
                     )
                 }
             )
@@ -188,31 +236,45 @@ fun CameraPreview(
 }
 
 @Composable
-fun CaptureButton(onClick: () -> Unit) {
+fun CaptureButton(
+    enabled: Boolean = true,
+    isCapturing: Boolean = false,
+    onClick: () -> Unit
+) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (isPressed) 0.9f else 1f, label = "scale")
+    val scale by animateFloatAsState(if (isPressed && enabled) 0.9f else 1f, label = "scale")
 
     Box(
         modifier = Modifier
             .size(80.dp)
             .scale(scale)
+            .alpha(if (enabled || isCapturing) 1f else 0.6f)
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.primary)
             .border(3.dp, Color.White, CircleShape)
             .clickable(
+                enabled = enabled,
                 interactionSource = interactionSource,
                 indication = null, // Disable ripple effect
                 onClick = onClick
             ),
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = Icons.Default.PhotoCamera,
-            contentDescription = "Take Photo",
-            tint = Color.White,
-            modifier = Modifier.size(40.dp)
-        )
+        if (isCapturing) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(32.dp),
+                color = Color.White,
+                strokeWidth = 3.dp
+            )
+        } else {
+            Icon(
+                imageVector = Icons.Default.PhotoCamera,
+                contentDescription = "Take Photo",
+                tint = Color.White,
+                modifier = Modifier.size(40.dp)
+            )
+        }
     }
 }
 
@@ -371,9 +433,10 @@ private fun takePhoto(
     onImageCaptured: (Uri) -> Unit,
     onError: (ImageCaptureException) -> Unit
 ) {
+    val outputDir = context.cacheDir.apply { mkdirs() }
     val photoFile = File(
-        context.externalCacheDir,
-        "IMG_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(System.currentTimeMillis())}.jpg"
+        outputDir,
+        "IMG_${SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(System.currentTimeMillis())}.jpg"
     )
 
     val outputOptions = ImageCapture.OutputFileOptions.Builder(photoFile).build()
@@ -383,7 +446,16 @@ private fun takePhoto(
         ContextCompat.getMainExecutor(context),
         object : ImageCapture.OnImageSavedCallback {
             override fun onImageSaved(output: ImageCapture.OutputFileResults) {
-                val savedUri = output.savedUri ?: Uri.fromFile(photoFile)
+                val savedUri = try {
+                    FileProvider.getUriForFile(
+                        context,
+                        "${context.packageName}.provider",
+                        photoFile
+                    )
+                } catch (e: Exception) {
+                    Log.w("Camera", "FileProvider URI failed, falling back to file URI", e)
+                    output.savedUri ?: Uri.fromFile(photoFile)
+                }
                 onImageCaptured(savedUri)
             }
 

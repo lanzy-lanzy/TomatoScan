@@ -176,49 +176,24 @@ class AnalysisPipelineImpl(
                 )
             }
             
-            // Stage 2: Extract disease classification from YOLO output
-            Log.d(TAG, "Stage 2: Extracting disease classification from detection...")
+            // Stage 2: Extract disease classification directly from on-device TFLite (YOLOv11) output
+            Log.d(TAG, "Stage 2: Extracting disease classification from on-device TFLite detection...")
             val classificationStartTime = System.currentTimeMillis()
             
-            // ALWAYS use class probabilities from YOLO detection result
-            // The tomato_leaf_640.tflite model provides both detection AND classification
-            val classificationResult = if (detectionResult?.classProbabilities != null && detectionResult.classProbabilities.isNotEmpty()) {
-                Log.d(TAG, "Using YOLO class probabilities for classification")
+            // ALWAYS use class probabilities from the on-device TFLite YOLO model (best_float32.tflite)
+            val classificationResult = if (detectionResult.classProbabilities != null && detectionResult.classProbabilities.isNotEmpty()) {
+                Log.d(TAG, "Using on-device TFLite class probabilities for classification")
                 extractClassificationFromDetection(detectionResult)
             } else {
-                Log.e(TAG, "YOLO detection missing class probabilities - this should not happen!")
-                // This should never happen with tomato_leaf_640.tflite
-                throw IllegalStateException("YOLO model did not provide class probabilities")
+                Log.e(TAG, "TFLite YOLO detection missing class probabilities - this should not happen!")
+                throw IllegalStateException("TFLite YOLO model did not provide class probabilities")
             }
             
             val classificationTime = System.currentTimeMillis() - classificationStartTime
-            Log.d(TAG, "Disease classified in ${classificationTime}ms: ${classificationResult.diseaseClass.displayName}, confidence: ${classificationResult.confidence}")
+            Log.d(TAG, "TFLite disease classified in ${classificationTime}ms: ${classificationResult.diseaseClass.displayName}, confidence: ${classificationResult.confidence}")
             
-            // Stage 2.5: Enhanced Gemini validation for classification (if enabled and available)
-            var finalClassificationResult = classificationResult
-            if (geminiPreValidationEnabled && geminiApi.isAvailable()) {
-                Log.d(TAG, "Stage 2.5: Gemini validation - verifying YOLO classification...")
-                val validationStartTime = System.currentTimeMillis()
-                
-                val (isCorrect, correctedClass, reason) = geminiApi.validateClassification(
-                    croppedLeaf, 
-                    classificationResult
-                )
-                val validationTime = System.currentTimeMillis() - validationStartTime
-                
-                Log.d(TAG, "Gemini classification validation completed in ${validationTime}ms: $reason")
-                
-                if (!isCorrect && correctedClass != null) {
-                    Log.d(TAG, "Gemini corrected classification from ${classificationResult.diseaseClass.displayName} to ${correctedClass.displayName}")
-                    finalClassificationResult = com.ml.tomatoscan.ml.ClassificationResult(
-                        diseaseClass = correctedClass,
-                        confidence = 0.85f, // High confidence from Gemini
-                        allProbabilities = mapOf(correctedClass to 0.85f)
-                    )
-                }
-            } else {
-                Log.d(TAG, "Gemini classification validation skipped (disabled or unavailable)")
-            }
+            // Preserve the on-device TFLite classification & confidence as the authoritative result
+            val finalClassificationResult = classificationResult
             
             // Check if confidence is too low
             if (finalClassificationResult.confidence < CONFIDENCE_THRESHOLD) {

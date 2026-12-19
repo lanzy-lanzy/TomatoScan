@@ -8,6 +8,7 @@ import android.os.Build
 import android.provider.MediaStore
 import android.speech.tts.TextToSpeech
 import android.util.Log
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.LinearEasing
@@ -93,7 +94,8 @@ private val UriSaver = Saver<Uri?, String>(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AnalysisScreen(
-    viewModel: TomatoScanViewModel
+    viewModel: TomatoScanViewModel,
+    onCameraVisibilityChanged: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scanResult by viewModel.scanResult.collectAsState()
@@ -102,6 +104,16 @@ fun AnalysisScreen(
     val directCameraMode by viewModel.directCameraMode.collectAsState()
     var showCameraPreview by rememberSaveable { mutableStateOf(false) }
     var imageFromCamera by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(showCameraPreview) {
+        onCameraVisibilityChanged(showCameraPreview)
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            onCameraVisibilityChanged(false)
+        }
+    }
 
     val textToSpeech = remember(context) {
         var tts: TextToSpeech? = null
@@ -122,7 +134,7 @@ fun AnalysisScreen(
 
     LaunchedEffect(scanResult) {
         scanResult?.let {
-            val textToSpeak = "Analysis complete. Quality is ${it.quality} with ${it.confidence} percent confidence."
+            val textToSpeak = "Analysis complete. Detected ${it.diseaseDetected.ifBlank { it.quality }} with ${it.formattedConfidence} confidence."
             textToSpeech?.speak(textToSpeak, TextToSpeech.QUEUE_FLUSH, null, null)
         }
     }
@@ -134,6 +146,7 @@ fun AnalysisScreen(
             showCameraPreview = true
         } else {
             Log.e("AnalysisScreen", "Camera permission denied.")
+            Toast.makeText(context, "Camera permission is required to take a photo.", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -223,7 +236,14 @@ fun AnalysisScreen(
                         viewModel.setAnalysisImageUri(uri)
                         imageFromCamera = true
                     },
-                    onError = { Log.e("AnalysisScreen", "Image capture error: $it") },
+                    onError = { exc ->
+                        Log.e("AnalysisScreen", "Image capture error: ${exc.message}", exc)
+                        Toast.makeText(
+                            context,
+                            "Failed to capture photo: ${exc.message ?: "Please try again"}",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    },
                     onClose = { showCameraPreview = false }
                 )
             } else {
