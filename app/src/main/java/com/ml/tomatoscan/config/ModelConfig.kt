@@ -13,7 +13,7 @@ object ModelConfig {
      * Model: YOLO11n with 2.58M parameters, 6.3 GFLOPs
      * Training: 30 epochs, mAP50-95: 0.995 (99.5% accuracy)
      */
-    const val YOLO_MODEL_PATH = "best_float32.tflite"
+    const val YOLO_MODEL_PATH = "tomato_yolo11s_best.tflite"
 
     /**
      * Path to TFLite disease classification model in assets
@@ -86,13 +86,13 @@ object ModelConfig {
      * - Dataset: PlantVillage tomato diseases (6 classes)
      * - Batch size: 16, Image size: 640x640
      */
-    const val MODEL_VERSION = "v4.0-float32-20epochs-dual-aug"
-    const val MODEL_TRAINING_EPOCHS = 20
-    const val MODEL_TRAINING_DATE = "2024-11-15"
-    const val MODEL_ARCHITECTURE = "YOLO11n"
-    const val MODEL_PARAMETERS = "2.58M"
-    const val MODEL_GFLOPS = 6.3f
-    const val MODEL_MAP50_95 = 0.95f // Expected 95%+ accuracy with dual augmentation
+    const val MODEL_VERSION = "v6.0-yolo11s-best-float32"
+    const val MODEL_TRAINING_EPOCHS = 69
+    const val MODEL_TRAINING_DATE = "2026-12-19"
+    const val MODEL_ARCHITECTURE = "YOLO11s"
+    const val MODEL_PARAMETERS = "9.4M"
+    const val MODEL_GFLOPS = 21.3f
+    const val MODEL_MAP50_95 = 0.9983f // 99.83% mAP@50-95 (Best epoch 49)
     
     /**
      * Training augmentation details for reference

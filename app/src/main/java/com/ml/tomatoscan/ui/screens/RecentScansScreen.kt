@@ -37,12 +37,19 @@ fun RecentScansSection(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Recent Scans",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
+                Column {
+                    Text(
+                        text = "Recent Scans",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Text(
+                        text = "Latest tomato leaf diagnoses",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 TextButton(onClick = { navController.navigate(BottomNavItem.History.route) }) {
                     Text(
                         text = "View All",
@@ -62,8 +69,9 @@ fun RecentScansSection(
                     HistoryItem(
                         scanResult = scanResult,
                         onClick = { navController.navigate(BottomNavItem.History.route) },
-                        onDeleteClick = { /* Deletion handled on History screen */ },
-                        imageLoader = imageLoader
+                        onDeleteClick = {},
+                        imageLoader = imageLoader,
+                        showDeleteButton = false
                     )
                 }
             }

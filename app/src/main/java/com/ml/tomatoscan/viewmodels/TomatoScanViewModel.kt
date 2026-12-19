@@ -151,6 +151,8 @@ class TomatoScanViewModel(application: Application) : AndroidViewModel(applicati
                         else -> "Poor"
                     }
                     
+                    val guidance = com.ml.tomatoscan.data.DiseaseKnowledgeBase.forDisease(diagnosticReport.diseaseName)
+                    val parsedRecs = parseRecommendations(diagnosticReport.managementRecommendation)
                     val result = ScanResult(
                         imageUrl = imageUri.toString(),
                         quality = quality,
@@ -159,9 +161,9 @@ class TomatoScanViewModel(application: Application) : AndroidViewModel(applicati
                         diseaseDetected = diagnosticReport.diseaseName,
                         severity = determineSeverity(diagnosticReport.diseaseName, resolvedConfidence),
                         description = diagnosticReport.fullReport,
-                        recommendations = parseRecommendations(diagnosticReport.managementRecommendation),
-                        treatmentOptions = listOf("Follow management recommendations from diagnostic report"),
-                        preventionMeasures = listOf("Regular monitoring", "Proper plant spacing", "Good air circulation"),
+                        recommendations = if (parsedRecs.size >= 2) parsedRecs else guidance.recommendations,
+                        treatmentOptions = guidance.treatmentOptions,
+                        preventionMeasures = guidance.preventionMeasures,
                         diagnosticReport = diagnosticReport
                     )
                     

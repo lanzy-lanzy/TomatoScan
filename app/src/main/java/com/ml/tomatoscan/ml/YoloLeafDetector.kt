@@ -29,6 +29,7 @@ import kotlin.math.min
 class YoloLeafDetector(private val context: Context) : LeafDetector {
     
     private var interpreter: Interpreter? = null
+    private var isChannelsFirst: Boolean = false
     private val confidenceThreshold = ModelConfig.DETECTION_CONFIDENCE_THRESHOLD
     private val inputSize = ModelConfig.YOLO_INPUT_SIZE
     private val nmsThreshold = ModelConfig.NMS_IOU_THRESHOLD
@@ -55,7 +56,14 @@ class YoloLeafDetector(private val context: Context) : LeafDetector {
                 setUseNNAPI(false) // Disable NNAPI for better compatibility
             }
             interpreter = Interpreter(modelBuffer, options)
-            Log.d(TAG, "YOLOv11 model loaded successfully from ${ModelConfig.YOLO_MODEL_PATH}")
+            val inputShape = interpreter?.getInputTensor(0)?.shape()
+            isChannelsFirst = inputShape != null && inputShape.size == 4 && inputShape[1] == PIXEL_SIZE
+            Log.d(
+                TAG,
+                "YOLOv11 model loaded successfully from ${ModelConfig.YOLO_MODEL_PATH} | " +
+                    "inputShape=${inputShape?.joinToString(",", "[", "]")} | " +
+                    "layout=${if (isChannelsFirst) "NCHW" else "NHWC"}"
+            )
         } catch (e: Exception) {
             Log.e(TAG, "Error loading YOLOv11 model: ${e.message}", e)
             Log.w(TAG, "YOLOv11 detector will not function until model is available at ${ModelConfig.YOLO_MODEL_PATH}")
@@ -140,30 +148,40 @@ class YoloLeafDetector(private val context: Context) : LeafDetector {
     }
     
     /**
-     * Converts bitmap to ByteBuffer for model input
-     * Normalizes pixel values to [0, 1] range
+     * Converts bitmap to ByteBuffer for model input.
+     * Normalizes pixel values to [0, 1] range and automatically matches
+     * NCHW ([1, 3, H, W]) or NHWC ([1, H, W, 3]) tensor layout.
      */
     private fun bitmapToByteBuffer(bitmap: Bitmap): ByteBuffer {
         val byteBuffer = ByteBuffer.allocateDirect(
             BYTES_PER_CHANNEL * inputSize * inputSize * PIXEL_SIZE
         )
         byteBuffer.order(ByteOrder.nativeOrder())
-        
+
         val intValues = IntArray(inputSize * inputSize)
         bitmap.getPixels(intValues, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-        
-        var pixel = 0
-        for (i in 0 until inputSize) {
-            for (j in 0 until inputSize) {
-                val value = intValues[pixel++]
-                
-                // Extract RGB values and normalize to [0, 1]
+
+        if (isChannelsFirst) {
+            // NCHW planar layout: R plane, then G plane, then B plane
+            for (value in intValues) {
+                byteBuffer.putFloat(((value shr 16) and 0xFF) / 255.0f) // R
+            }
+            for (value in intValues) {
+                byteBuffer.putFloat(((value shr 8) and 0xFF) / 255.0f)  // G
+            }
+            for (value in intValues) {
+                byteBuffer.putFloat((value and 0xFF) / 255.0f)          // B
+            }
+        } else {
+            // NHWC interleaved layout: RGBRGB...
+            for (value in intValues) {
                 byteBuffer.putFloat(((value shr 16) and 0xFF) / 255.0f) // R
                 byteBuffer.putFloat(((value shr 8) and 0xFF) / 255.0f)  // G
                 byteBuffer.putFloat((value and 0xFF) / 255.0f)          // B
             }
         }
-        
+
+        byteBuffer.rewind()
         return byteBuffer
     }
 
@@ -217,11 +235,24 @@ class YoloLeafDetector(private val context: Context) : LeafDetector {
             
             detectionsAboveThreshold++
             
-            // Coordinates are already in corner format [x1, y1, x2, y2]
-            val left = x1.coerceIn(0f, 1f)
-            val top = y1.coerceIn(0f, 1f)
-            val right = x2.coerceIn(0f, 1f)
-            val bottom = y2.coerceIn(0f, 1f)
+            // YOLOv11 outputs [cx, cy, w, h] (normalized 0..1, or 0..inputSize if pixel-scaled)
+            val rawCx = output[0][i]
+            val rawCy = output[1][i]
+            val rawW = output[2][i]
+            val rawH = output[3][i]
+            val scale = if (rawW > 1.5f || rawH > 1.5f || rawCx > 1.5f || rawCy > 1.5f) {
+                1f / inputSize.toFloat()
+            } else {
+                1f
+            }
+            val cx = rawCx * scale
+            val cy = rawCy * scale
+            val w = rawW * scale
+            val h = rawH * scale
+            val left = (cx - w / 2f).coerceIn(0f, 1f)
+            val top = (cy - h / 2f).coerceIn(0f, 1f)
+            val right = (cx + w / 2f).coerceIn(0f, 1f)
+            val bottom = (cy + h / 2f).coerceIn(0f, 1f)
             
             // Extract class probabilities (indices 4-9 are disease classes)
             val classProbabilities = mutableMapOf<Int, Float>()
@@ -231,7 +262,7 @@ class YoloLeafDetector(private val context: Context) : LeafDetector {
             
             // Debug high confidence detections
             if (detectionsAboveThreshold <= 3) {
-                Log.d(TAG, "High conf detection: x1=$x1, y1=$y1, x2=$x2, y2=$y2 -> bbox=[$left, $top, $right, $bottom], conf=$confidence, classes=$classProbabilities")
+                Log.d(TAG, "High conf detection: cx=$cx, cy=$cy, w=$w, h=$h -> bbox=[$left, $top, $right, $bottom], conf=$confidence, classes=$classProbabilities")
             }
             
             val boundingBox = RectF(left, top, right, bottom)

@@ -180,7 +180,7 @@ class AnalysisPipelineImpl(
             Log.d(TAG, "Stage 2: Extracting disease classification from on-device TFLite detection...")
             val classificationStartTime = System.currentTimeMillis()
             
-            // ALWAYS use class probabilities from the on-device TFLite YOLO model (best_float32.tflite)
+            // ALWAYS use class probabilities from the on-device TFLite YOLO model (tomato_yolo11s_best.tflite)
             val classificationResult = if (detectionResult.classProbabilities != null && detectionResult.classProbabilities.isNotEmpty()) {
                 Log.d(TAG, "Using on-device TFLite class probabilities for classification")
                 extractClassificationFromDetection(detectionResult)
@@ -482,26 +482,19 @@ class AnalysisPipelineImpl(
      */
     private fun createFallbackReport(classificationResult: com.ml.tomatoscan.ml.ClassificationResult): DiagnosticReport {
         val diseaseName = classificationResult.diseaseClass.displayName
-        val confidence = String.format("%.1f%%", classificationResult.confidence * 100)
-        
-        // Get disease-specific information
-        val diseaseInfo = com.ml.tomatoscan.utils.ModelInfoProvider.getDiseaseClassInfo()
-        val symptoms = diseaseInfo[diseaseName] ?: "Visual symptoms consistent with the identified disease."
-        
-        val fullReport = "Based on the image analysis using YOLOv11 model (${com.ml.tomatoscan.config.ModelConfig.MODEL_VERSION}), " +
-                "the tomato leaf is identified as **$diseaseName**. " +
-                "Classification confidence: $confidence. " +
-                "\n\nTypical symptoms: $symptoms " +
-                "\n\nNote: This is an automated classification trained on ${com.ml.tomatoscan.config.ModelConfig.MODEL_TRAINING_EPOCHS} epochs " +
-                "with dual-layer augmentation (7x dataset expansion). " +
-                "The model achieved ${String.format("%.1f%%", com.ml.tomatoscan.config.ModelConfig.MODEL_MAP50_95 * 100)} accuracy on test data. " +
-                "For detailed diagnosis and treatment recommendations, consult with an agricultural expert."
-        
+        val confidence = String.format(java.util.Locale.US, "%.1f%%", classificationResult.confidence * 100)
+        val guidance = com.ml.tomatoscan.data.DiseaseKnowledgeBase.forDisease(diseaseName)
+
+        val fullReport = "On-device YOLOv11 TFLite analysis identified this tomato leaf as $diseaseName " +
+                "(${guidance.scientificName}) with $confidence confidence.\n\n" +
+                "Observed Symptoms: ${guidance.symptoms}\n\n" +
+                "Recommended Action: ${guidance.managementSummary}"
+
         return DiagnosticReport(
             diseaseName = diseaseName,
-            observedSymptoms = symptoms,
-            confidenceLevel = "Classification confidence: $confidence (automated, model v${com.ml.tomatoscan.config.ModelConfig.MODEL_VERSION})",
-            managementRecommendation = "Consult with agricultural expert for specific treatment recommendations based on your local conditions.",
+            observedSymptoms = guidance.symptoms,
+            confidenceLevel = "On-device TFLite confidence: $confidence (${com.ml.tomatoscan.config.ModelConfig.MODEL_VERSION})",
+            managementRecommendation = guidance.managementSummary,
             fullReport = fullReport,
             isUncertain = classificationResult.confidence < CONFIDENCE_THRESHOLD,
             timestamp = System.currentTimeMillis(),

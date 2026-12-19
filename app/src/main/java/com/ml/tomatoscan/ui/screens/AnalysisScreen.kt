@@ -244,7 +244,11 @@ fun AnalysisScreen(
                             Toast.LENGTH_SHORT
                         ).show()
                     },
-                    onClose = { showCameraPreview = false }
+                    onClose = { showCameraPreview = false },
+                    onOpenGallery = {
+                        showCameraPreview = false
+                        galleryLauncher.launch("image/*")
+                    }
                 )
             } else {
                 val currentUri = imageUri
@@ -384,41 +388,83 @@ private fun ImagePreview(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+    ) {
         Image(
             bitmap = bitmap.asImageBitmap(),
             contentDescription = "Captured Image Preview",
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Fit
         )
+
+        // Top subtle status badge
+        Surface(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 16.dp),
+            shape = RoundedCornerShape(50),
+            color = Color.Black.copy(alpha = 0.58f),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f))
+        ) {
+            Text(
+                text = if (fromCamera) "Photo Captured • Ready to Analyze" else "Photo Selected • Ready to Analyze",
+                color = Color.White,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+            )
+        }
+
+        // Bottom frosted gradient action bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter)
-                .background(Color.Black.copy(alpha = 0.65f))
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            Color.Black.copy(alpha = 0.72f),
+                            Color.Black.copy(alpha = 0.88f)
+                        )
+                    )
+                )
                 .navigationBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 116.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
+                .padding(start = 18.dp, end = 18.dp, top = 24.dp, bottom = 118.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically
         ) {
             FilledTonalButton(
                 onClick = onRetake,
                 shape = RoundedCornerShape(50),
-                modifier = Modifier.height(56.dp)
+                modifier = Modifier
+                    .weight(1f)
+                    .height(54.dp)
             ) {
-                Icon(Icons.Default.Replay, contentDescription = "Retake")
+                Icon(Icons.Default.Replay, contentDescription = "Retake", modifier = Modifier.size(20.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text(if (fromCamera) "Retake" else "Choose Another")
+                Text(
+                    text = if (fromCamera) "Retake" else "Change",
+                    fontWeight = FontWeight.SemiBold
+                )
             }
             Button(
                 onClick = onAnalyze,
                 shape = RoundedCornerShape(50),
-                modifier = Modifier.height(56.dp),
+                modifier = Modifier
+                    .weight(1.25f)
+                    .height(54.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) {
-                Icon(Icons.Default.Science, contentDescription = "Analyze")
+                Icon(Icons.Default.Science, contentDescription = "Analyze", modifier = Modifier.size(20.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Analyze")
+                Text(
+                    text = "Analyze Leaf",
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     }

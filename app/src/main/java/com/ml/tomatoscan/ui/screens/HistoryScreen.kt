@@ -39,6 +39,7 @@ import com.ml.tomatoscan.models.ScanResult
 import com.ml.tomatoscan.ui.components.DiagnosticReportCard
 import com.ml.tomatoscan.utils.DatabaseImageFetcher
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import com.ml.tomatoscan.viewmodels.TomatoScanViewModel
 import java.text.SimpleDateFormat
 import java.util.*
@@ -288,125 +289,171 @@ fun HistoryItem(
     scanResult: ScanResult,
     onClick: () -> Unit,
     onDeleteClick: () -> Unit,
-    imageLoader: ImageLoader
+    imageLoader: ImageLoader,
+    showDeleteButton: Boolean = true
 ) {
     val context = LocalContext.current
     val dateFormat = remember { SimpleDateFormat("MMM dd, yyyy • HH:mm", Locale.getDefault()) }
     val diseaseColor = getHistoryDiseaseColor(scanResult.severity)
 
+    val displayName = scanResult.diagnosticReport?.diseaseName?.takeIf { it.isNotBlank() }
+        ?: if (scanResult.diseaseDetected.isNotEmpty() && scanResult.diseaseDetected != "Unknown")
+            scanResult.diseaseDetected else scanResult.quality
+
+    val summaryText = scanResult.diagnosticReport?.observedSymptoms?.takeIf { it.isNotBlank() }
+        ?: scanResult.description
+
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
             .clickable { onClick() },
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        shadowElevation = 2.dp
+        shadowElevation = 3.dp
     ) {
         Row(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Accent bar by severity
+            // Leaf Thumbnail with subtle severity-tinted frame
             Box(
                 modifier = Modifier
-                    .width(6.dp)
-                    .height(80.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(diseaseColor.copy(alpha = 0.85f))
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            // Image
-            AsyncImage(
-                model = ImageRequest.Builder(context)
-                    .data(scanResult.imageUrl)
-                    .memoryCacheKey("history_${scanResult.timestamp}")
-                    .diskCacheKey("history_${scanResult.timestamp}")
-                    .crossfade(true)
-                    .build(),
-                imageLoader = imageLoader,
-                contentDescription = stringResource(id = com.ml.tomatoscan.R.string.history_image_cd),
-                modifier = Modifier
-                    .size(80.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                contentScale = ContentScale.Crop,
-                onError = {
-                    Log.d("HistoryItem", "Failed to load image: ${scanResult.imageUrl}")
-                }
-            )
-            
-            Spacer(modifier = Modifier.width(16.dp))
-            
-            // Content
-            Column(
-                modifier = Modifier.weight(1f)
+                    .size(78.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
             ) {
+                AsyncImage(
+                    model = ImageRequest.Builder(context)
+                        .data(scanResult.imageUrl)
+                        .memoryCacheKey("history_${scanResult.timestamp}")
+                        .diskCacheKey("history_${scanResult.timestamp}")
+                        .crossfade(true)
+                        .build(),
+                    imageLoader = imageLoader,
+                    contentDescription = stringResource(id = com.ml.tomatoscan.R.string.history_image_cd),
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                    onError = {
+                        Log.d("HistoryItem", "Failed to load image: ${scanResult.imageUrl}")
+                    }
+                )
+                // Left vertical severity accent strip inside the rounded thumbnail
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .fillMaxHeight()
+                        .width(4.dp)
+                        .background(diseaseColor)
+                )
+            }
+
+            Spacer(modifier = Modifier.width(14.dp))
+
+            // Main Content Column
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                // Row 1: Disease Title + Action Icon (never clips title or status)
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Prioritize diagnostic report disease name if available
-                    val displayName = scanResult.diagnosticReport?.diseaseName?.takeIf { it.isNotBlank() }
-                        ?: if (scanResult.diseaseDetected.isNotEmpty() && scanResult.diseaseDetected != "Unknown") 
-                            scanResult.diseaseDetected else scanResult.quality
-                    
                     Text(
                         text = displayName,
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = diseaseColor,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    Spacer(modifier = Modifier.width(6.dp))
+
+                    if (showDeleteButton) {
+                        Surface(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .clickable(onClick = onDeleteClick),
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.error.copy(alpha = 0.10f)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.DeleteOutline,
+                                    contentDescription = stringResource(id = com.ml.tomatoscan.R.string.history_delete),
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = "View Details",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+
+                // Row 2: Dedicated Status & Confidence Pills (guaranteed zero clipping on small phones)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (scanResult.severity.isNotEmpty() && scanResult.severity != "Unknown") {
+                        SeverityChip(severity = scanResult.severity)
+                    }
+
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                        shape = RoundedCornerShape(50)
+                    ) {
+                        Text(
+                            text = scanResult.formattedConfidence,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+
+                // Row 3: Timestamp with subtle clock icon
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.Schedule,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = dateFormat.format(Date(scanResult.timestamp)),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    
-                    if (scanResult.severity.isNotEmpty() && scanResult.severity != "Unknown") {
-                        Spacer(modifier = Modifier.width(8.dp))
-                        SeverityChip(severity = scanResult.severity)
-                    }
                 }
-                
-                Spacer(modifier = Modifier.height(4.dp))
-                
-                Text(
-                    text = "Confidence: ${scanResult.formattedConfidence}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                
-                Spacer(modifier = Modifier.height(4.dp))
-                
-                Text(
-                    text = dateFormat.format(Date(scanResult.timestamp)),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                
-                // Show diagnostic report summary if available, otherwise show description
-                val summaryText = scanResult.diagnosticReport?.observedSymptoms?.takeIf { it.isNotBlank() }
-                    ?: scanResult.description
-                
+
+                // Row 4: Concise symptom preview
                 if (summaryText.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = summaryText,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            
-            // Actions
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                IconButton(onClick = onDeleteClick) {
-                    Icon(
-                        Icons.Default.Delete,
-                        contentDescription = stringResource(id = com.ml.tomatoscan.R.string.history_delete),
-                        tint = MaterialTheme.colorScheme.error
                     )
                 }
             }
@@ -417,18 +464,32 @@ fun HistoryItem(
 @Composable
 fun SeverityChip(severity: String) {
     val color = getHistoryDiseaseColor(severity)
-    
+
     Surface(
-        color = color.copy(alpha = 0.15f),
-        shape = RoundedCornerShape(12.dp)
+        color = color.copy(alpha = 0.14f),
+        shape = RoundedCornerShape(50),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.30f))
     ) {
-        Text(
-            text = severity,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            style = MaterialTheme.typography.labelSmall,
-            color = color,
-            fontWeight = FontWeight.Medium
-        )
+        Row(
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(color)
+            )
+            Text(
+                text = severity,
+                style = MaterialTheme.typography.labelSmall,
+                color = color,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
     }
 }
 

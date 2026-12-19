@@ -40,8 +40,8 @@ fun MainScreen() {
 
     val navItems = listOf(
         BottomNavItem.Dashboard,
-        BottomNavItem.History,
         BottomNavItem.Analytics,
+        BottomNavItem.History,
         BottomNavItem.Settings
     )
 
