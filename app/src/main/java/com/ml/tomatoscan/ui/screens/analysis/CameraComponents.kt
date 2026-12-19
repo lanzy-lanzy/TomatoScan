@@ -1,15 +1,21 @@
 package com.ml.tomatoscan.ui.screens.analysis
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
 import android.util.Log
 import android.view.MotionEvent
+import android.view.Surface
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
+import androidx.camera.core.UseCaseGroup
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedVisibility
@@ -101,9 +107,12 @@ import com.ml.tomatoscan.ui.theme.CrimsonPrimary
 import com.ml.tomatoscan.ui.theme.CrimsonPrimaryLight
 import kotlinx.coroutines.delay
 import java.io.File
+import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Locale
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 @Composable
@@ -132,6 +141,7 @@ fun CameraPreview(
     var hasFlashUnit by remember { mutableStateOf(false) }
     var boundCamera by remember { mutableStateOf<Camera?>(null) }
     var boundCameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+    var previewViewRef by remember { mutableStateOf<PreviewView?>(null) }
     var focusTapOffset by remember { mutableStateOf<Offset?>(null) }
 
     // Auto-hide tap-to-focus indicator after a short moment
@@ -159,6 +169,7 @@ fun CameraPreview(
                 val previewView = PreviewView(ctx).apply {
                     this.scaleType = scaleType
                 }
+                previewViewRef = previewView
                 val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
                 cameraProviderFuture.addListener({
                     try {
@@ -174,12 +185,26 @@ fun CameraPreview(
                             else -> cameraSelector
                         }
                         cameraProvider.unbindAll()
-                        val camera = cameraProvider.bindToLifecycle(
-                            lifecycleOwner,
-                            resolvedSelector,
-                            preview,
-                            imageCapture
-                        )
+                        val viewPort = previewView.viewPort
+                        val camera = if (viewPort != null) {
+                            val useCaseGroup = UseCaseGroup.Builder()
+                                .addUseCase(preview)
+                                .addUseCase(imageCapture)
+                                .setViewPort(viewPort)
+                                .build()
+                            cameraProvider.bindToLifecycle(
+                                lifecycleOwner,
+                                resolvedSelector,
+                                useCaseGroup
+                            )
+                        } else {
+                            cameraProvider.bindToLifecycle(
+                                lifecycleOwner,
+                                resolvedSelector,
+                                preview,
+                                imageCapture
+                            )
+                        }
                         boundCamera = camera
                         hasFlashUnit = camera.cameraInfo.hasFlashUnit()
                         isCameraReady = true
@@ -355,9 +380,13 @@ fun CameraPreview(
                     onClick = {
                         if (!isCameraReady || isCapturing) return@CaptureButton
                         isCapturing = true
+                        val pv = previewViewRef
+                        imageCapture.targetRotation = pv?.display?.rotation ?: Surface.ROTATION_0
                         takePhoto(
                             context = context,
                             imageCapture = imageCapture,
+                            previewWidth = pv?.width ?: 0,
+                            previewHeight = pv?.height ?: 0,
                             onImageCaptured = { uri ->
                                 isCapturing = false
                                 onImageCaptured(uri)
@@ -705,9 +734,15 @@ private fun GuideTipRow(step: String, text: String) {
     }
 }
 
+private const val VIEWFINDER_WIDTH_FRACTION = 0.78f
+private const val VIEWFINDER_TOP_FRACTION = 0.42f
+private val capturePostProcessExecutor = Executors.newSingleThreadExecutor()
+
 private fun takePhoto(
     context: Context,
     imageCapture: ImageCapture,
+    previewWidth: Int,
+    previewHeight: Int,
     onImageCaptured: (Uri) -> Unit,
     onError: (ImageCaptureException) -> Unit
 ) {
@@ -718,23 +753,37 @@ private fun takePhoto(
     )
 
     val outputOptions = ImageCapture.OutputFileOptions.Builder(photoFile).build()
+    val mainExecutor = ContextCompat.getMainExecutor(context)
 
     imageCapture.takePicture(
         outputOptions,
-        ContextCompat.getMainExecutor(context),
+        mainExecutor,
         object : ImageCapture.OnImageSavedCallback {
             override fun onImageSaved(output: ImageCapture.OutputFileResults) {
-                val savedUri = try {
-                    FileProvider.getUriForFile(
-                        context,
-                        "${context.packageName}.provider",
-                        photoFile
-                    )
-                } catch (e: Exception) {
-                    Log.w("Camera", "FileProvider URI failed, falling back to file URI", e)
-                    output.savedUri ?: Uri.fromFile(photoFile)
+                // Normalize EXIF rotation & crop to the exact viewfinder square off the main thread
+                // so Preview and YOLO11s TFLite receive the exact aligned leaf the user framed.
+                capturePostProcessExecutor.execute {
+                    try {
+                        alignAndCropToViewfinder(photoFile, previewWidth, previewHeight)
+                    } catch (e: Exception) {
+                        Log.w("Camera", "Viewfinder crop skipped, using original capture: ${e.message}", e)
+                    }
+
+                    val savedUri = try {
+                        FileProvider.getUriForFile(
+                            context,
+                            "${context.packageName}.provider",
+                            photoFile
+                        )
+                    } catch (e: Exception) {
+                        Log.w("Camera", "FileProvider URI failed, falling back to file URI", e)
+                        output.savedUri ?: Uri.fromFile(photoFile)
+                    }
+
+                    mainExecutor.execute {
+                        onImageCaptured(savedUri)
+                    }
                 }
-                onImageCaptured(savedUri)
             }
 
             override fun onError(exc: ImageCaptureException) {
@@ -743,4 +792,133 @@ private fun takePhoto(
             }
         }
     )
+}
+
+/**
+ * Applies EXIF orientation so the captured photo is always upright, then crops
+ * to match the exact centered square viewfinder box (with a small 4% safety margin)
+ * so what the user frames matches both ImagePreview and YOLO11s 640x640 input.
+ */
+private fun alignAndCropToViewfinder(
+    photoFile: File,
+    previewWidth: Int,
+    previewHeight: Int
+) {
+    val rawBitmap = BitmapFactory.decodeFile(photoFile.absolutePath) ?: return
+    val exif = ExifInterface(photoFile.absolutePath)
+    val orientation = exif.getAttributeInt(
+        ExifInterface.TAG_ORIENTATION,
+        ExifInterface.ORIENTATION_NORMAL
+    )
+
+    val matrix = Matrix()
+    when (orientation) {
+        ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+        ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+        ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+        ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+        ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+        ExifInterface.ORIENTATION_TRANSPOSE -> {
+            matrix.postRotate(90f)
+            matrix.postScale(-1f, 1f)
+        }
+        ExifInterface.ORIENTATION_TRANSVERSE -> {
+            matrix.postRotate(270f)
+            matrix.postScale(-1f, 1f)
+        }
+    }
+
+    val upright = if (!matrix.isIdentity) {
+        Bitmap.createBitmap(rawBitmap, 0, 0, rawBitmap.width, rawBitmap.height, matrix, true).also {
+            if (it !== rawBitmap) rawBitmap.recycle()
+        }
+    } else {
+        rawBitmap
+    }
+
+    val imgW = upright.width.toFloat()
+    val imgH = upright.height.toFloat()
+
+    // Compute exact FILL_CENTER visible sub-region of upright bitmap inside PreviewView
+    val cropRect: android.graphics.Rect = if (previewWidth > 0 && previewHeight > 0) {
+        val pvW = previewWidth.toFloat()
+        val pvH = previewHeight.toFloat()
+        val pvAspect = pvW / pvH
+        val imgAspect = imgW / imgH
+
+        val visibleLeft: Float
+        val visibleTop: Float
+        val visibleW: Float
+        val visibleH: Float
+
+        if (imgAspect > pvAspect) {
+            // Image is wider than preview: cropped horizontally by FILL_CENTER
+            visibleH = imgH
+            visibleW = imgH * pvAspect
+            visibleLeft = (imgW - visibleW) / 2f
+            visibleTop = 0f
+        } else {
+            // Image is taller than preview: cropped vertically by FILL_CENTER
+            visibleW = imgW
+            visibleH = imgW / pvAspect
+            visibleLeft = 0f
+            visibleTop = (imgH - visibleH) / 2f
+        }
+
+        // Exact viewfinder square in PreviewView coordinates (with 4% safety margin)
+        val marginFactor = 1.04f
+        val frameSizePv = (pvW * VIEWFINDER_WIDTH_FRACTION * marginFactor).coerceAtMost(min(pvW, pvH))
+        val frameCenterXPv = pvW / 2f
+        val baseFrameSizePv = pvW * VIEWFINDER_WIDTH_FRACTION
+        val frameCenterYPv = (pvH - baseFrameSizePv) * VIEWFINDER_TOP_FRACTION + baseFrameSizePv / 2f
+
+        val leftNorm = ((frameCenterXPv - frameSizePv / 2f) / pvW).coerceIn(0f, 1f)
+        val topNorm = ((frameCenterYPv - frameSizePv / 2f) / pvH).coerceIn(0f, 1f)
+        val rightNorm = ((frameCenterXPv + frameSizePv / 2f) / pvW).coerceIn(0f, 1f)
+        val bottomNorm = ((frameCenterYPv + frameSizePv / 2f) / pvH).coerceIn(0f, 1f)
+
+        val cropL = (visibleLeft + leftNorm * visibleW).roundToInt().coerceIn(0, upright.width - 1)
+        val cropT = (visibleTop + topNorm * visibleH).roundToInt().coerceIn(0, upright.height - 1)
+        val cropR = (visibleLeft + rightNorm * visibleW).roundToInt().coerceIn(cropL + 1, upright.width)
+        val cropB = (visibleTop + bottomNorm * visibleH).roundToInt().coerceIn(cropT + 1, upright.height)
+        android.graphics.Rect(cropL, cropT, cropR, cropB)
+    } else {
+        // Fallback: centered 1:1 square crop
+        val side = min(upright.width, upright.height)
+        val left = (upright.width - side) / 2
+        val top = (upright.height - side) / 2
+        android.graphics.Rect(left, top, left + side, top + side)
+    }
+
+    val cropped = Bitmap.createBitmap(
+        upright,
+        cropRect.left,
+        cropRect.top,
+        cropRect.width(),
+        cropRect.height()
+    )
+    if (cropped !== upright) upright.recycle()
+
+    // Resize to max 1024x1024 square for fast, high-detail TFLite inference & crisp preview
+    val maxDim = 1024
+    val finalBitmap = if (cropped.width > maxDim || cropped.height > maxDim) {
+        Bitmap.createScaledBitmap(cropped, maxDim, maxDim, true).also {
+            if (it !== cropped) cropped.recycle()
+        }
+    } else {
+        cropped
+    }
+
+    FileOutputStream(photoFile).use { fos ->
+        finalBitmap.compress(Bitmap.CompressFormat.JPEG, 95, fos)
+    }
+    finalBitmap.recycle()
+
+    // Reset EXIF orientation tag to NORMAL since pixels are now physically upright
+    val cleanExif = ExifInterface(photoFile.absolutePath)
+    cleanExif.setAttribute(
+        ExifInterface.TAG_ORIENTATION,
+        ExifInterface.ORIENTATION_NORMAL.toString()
+    )
+    cleanExif.saveAttributes()
 }

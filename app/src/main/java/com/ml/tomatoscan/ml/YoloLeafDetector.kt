@@ -2,6 +2,9 @@ package com.ml.tomatoscan.ml
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.RectF
 import android.util.Log
 import com.ml.tomatoscan.config.ModelConfig
@@ -141,10 +144,32 @@ class YoloLeafDetector(private val context: Context) : LeafDetector {
 
     
     /**
-     * Preprocesses bitmap for YOLOv11 detection (640x640 resize)
+     * Preprocesses bitmap for YOLOv11 detection using aspect-ratio-preserving
+     * letterbox resizing (640x640 with neutral gray 114 padding, matching Ultralytics YOLO).
+     * Prevents squashing non-square photos so leaf lesions keep true geometry.
      */
     private fun preprocessForDetection(bitmap: Bitmap): Bitmap {
-        return Bitmap.createScaledBitmap(bitmap, inputSize, inputSize, true)
+        if (bitmap.width == inputSize && bitmap.height == inputSize) {
+            return bitmap
+        }
+        val scale = min(
+            inputSize.toFloat() / bitmap.width.toFloat(),
+            inputSize.toFloat() / bitmap.height.toFloat()
+        )
+        val scaledW = (bitmap.width * scale).toInt().coerceAtLeast(1)
+        val scaledH = (bitmap.height * scale).toInt().coerceAtLeast(1)
+        val scaled = Bitmap.createScaledBitmap(bitmap, scaledW, scaledH, true)
+
+        val letterboxed = Bitmap.createBitmap(inputSize, inputSize, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(letterboxed)
+        canvas.drawColor(Color.rgb(114, 114, 114))
+        val dx = (inputSize - scaledW) / 2f
+        val dy = (inputSize - scaledH) / 2f
+        canvas.drawBitmap(scaled, dx, dy, Paint(Paint.FILTER_BITMAP_FLAG))
+        if (scaled !== bitmap) {
+            scaled.recycle()
+        }
+        return letterboxed
     }
     
     /**
