@@ -27,6 +27,12 @@ class DiagnosticReportConverter {
             json.put("timestamp", report.timestamp)
             json.put("modelVersion", report.modelVersion)
             json.put("aiProvider", report.aiProvider)
+            json.put("leafConfidence", report.leafConfidence)
+            json.put("modelLabel", report.modelLabel)
+            json.put("modelConfidence", report.modelConfidence)
+            report.leafBounds?.let {
+                json.put("leafBounds", org.json.JSONArray(listOf(it.left, it.top, it.right, it.bottom)))
+            }
             json.toString()
         } catch (e: Exception) {
             android.util.Log.e("DiagnosticReportConverter", "Error converting diagnostic report to JSON", e)
@@ -42,7 +48,17 @@ class DiagnosticReportConverter {
         
         return try {
             val jsonObject = JSONObject(json)
+            fun score(key: String) = jsonObject.optDouble(key).toFloat().takeIf { it in 0f..1f }
+            val bounds = jsonObject.optJSONArray("leafBounds")?.takeIf { it.length() == 4 }?.let { array ->
+                val b = FloatArray(4) { array.optDouble(it).toFloat() }
+                if (b.all { it in 0f..1f } && b[0] < b[2] && b[1] < b[3])
+                    android.graphics.RectF(b[0], b[1], b[2], b[3]) else null
+            }
             DiagnosticReport(
+                leafConfidence = score("leafConfidence"),
+                modelConfidence = score("modelConfidence"),
+                modelLabel = jsonObject.optString("modelLabel").takeIf { it.isNotBlank() },
+                leafBounds = bounds,
                 diseaseName = jsonObject.optString("diseaseName", "Unknown"),
                 observedSymptoms = jsonObject.optString("observedSymptoms", ""),
                 confidenceLevel = jsonObject.optString("confidenceLevel", ""),

@@ -2,6 +2,7 @@ package com.ml.tomatoscan.utils
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.os.Build
 import kotlin.math.sqrt
 
 data class ImageQualityReport(
@@ -24,7 +25,7 @@ class ImageQualityValidator {
          */
         fun validateImageQuality(bitmap: Bitmap): ImageQualityReport {
             // Convert HARDWARE bitmap to software bitmap for pixel access
-            val softwareBitmap = if (bitmap.config == Bitmap.Config.HARDWARE) {
+            val softwareBitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && bitmap.config == Bitmap.Config.HARDWARE) {
                 bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: bitmap
             } else {
                 bitmap
@@ -82,17 +83,12 @@ class ImageQualityValidator {
                 score -= 10f
             }
             
-            // Check for green color dominance (tomato leaves should have significant green)
-            val greenDominance = analyzeGreenDominance(softwareBitmap)
-            if (greenDominance < 0.15f) {  // Less than 15% green dominance
-                issues.add("Image does not appear to contain a plant leaf")
-                suggestions.add("Please capture an image of a tomato leaf")
-                score -= 40f  // Heavy penalty for non-leaf images
-            }
-            
-            // More lenient validation - only check score, allow minor issues
-            val isValid = score >= 50f  // Reduced from 60f and removed issues.isEmpty() requirement
-            
+            // Yellowing and brown lesions are valid inputs. Let the detector identify leaves.
+            val isValid = softwareBitmap.width >= MIN_RESOLUTION && softwareBitmap.height >= MIN_RESOLUTION &&
+                brightnessStats.average in MIN_BRIGHTNESS_THRESHOLD.toFloat()..MAX_BRIGHTNESS_THRESHOLD.toFloat() &&
+                score >= 50f && colorVariance >= 5f
+            if (softwareBitmap !== bitmap) softwareBitmap.recycle()
+
             return ImageQualityReport(
                 isValid = isValid,
                 score = maxOf(0f, score),
@@ -183,6 +179,7 @@ class ImageQualityValidator {
                 }
             }
             
+            if (smallBitmap !== bitmap) smallBitmap.recycle()
             return edgeSum / (98 * 98 * 255 * 2) // Normalize to 0-1
         }
         
@@ -199,41 +196,13 @@ class ImageQualityValidator {
             val greenVariance = calculateVariance(greens)
             val blueVariance = calculateVariance(blues)
             
+            if (smallBitmap !== bitmap) smallBitmap.recycle()
             return (redVariance + greenVariance + blueVariance) / 3f
         }
         
         private fun calculateVariance(values: List<Int>): Float {
             val mean = values.average()
             return values.map { (it - mean) * (it - mean) }.average().toFloat()
-        }
-        
-        /**
-         * Analyzes how much green color is dominant in the image
-         * Tomato leaves should have significant green color
-         * Returns a score from 0 to 1, where higher means more green dominance
-         */
-        private fun analyzeGreenDominance(bitmap: Bitmap): Float {
-            val smallBitmap = Bitmap.createScaledBitmap(bitmap, 100, 100, false)
-            val pixels = IntArray(10000)
-            smallBitmap.getPixels(pixels, 0, 100, 0, 0, 100, 100)
-            
-            var greenDominantPixels = 0
-            
-            for (pixel in pixels) {
-                val red = Color.red(pixel)
-                val green = Color.green(pixel)
-                val blue = Color.blue(pixel)
-                
-                // Check if green is dominant (green > red AND green > blue)
-                // Also check if it's not too dark or too bright
-                val brightness = (red + green + blue) / 3
-                if (green > red && green > blue && brightness in 30..225) {
-                    greenDominantPixels++
-                }
-            }
-            
-            if (smallBitmap !== bitmap) smallBitmap.recycle()
-            return greenDominantPixels.toFloat() / pixels.size
         }
     }
 }

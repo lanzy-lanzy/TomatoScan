@@ -1,8 +1,7 @@
 package com.ml.tomatoscan.data
 
 /**
- * Rich, structured agronomic knowledge base for the 6 tomato leaf classes
- * detected by the on-device YOLOv11 TFLite model.
+ * Offline guidance for the tomato leaf classifier outputs.
  */
 data class DiseaseGuidance(
     val displayName: String,
@@ -127,6 +126,46 @@ object DiseaseKnowledgeBase {
                 "Purchase certified virus-free seeds and healthy transplants.",
                 "Disinfect tools in 10% skim milk solution or trisodium phosphate (TSP) between cuts."
             )
+        ),
+        "leaf mold" to DiseaseGuidance(
+            displayName = "Leaf Mold",
+            scientificName = "Passalora fulva",
+            category = "Fungal",
+            symptoms = "Older leaves can show pale yellow patches above and olive-brown, velvety growth underneath.",
+            managementSummary = "Check the undersides of older leaves and improve air circulation around the plants.",
+            recommendations = listOf("Check for high humidity and condensation in covered growing areas."),
+            treatmentOptions = listOf("Ventilate the growing area and remove affected foliage."),
+            preventionMeasures = listOf("Space plants for airflow and water at the base.")
+        ),
+        "two-spotted spider mites" to DiseaseGuidance(
+            displayName = "Two-Spotted Spider Mites",
+            scientificName = "Tetranychus urticae",
+            category = "Pest",
+            symptoms = "Tiny pale speckles can spread across the leaf. Fine webbing may be visible underneath.",
+            managementSummary = "Use a hand lens to confirm live mites on the underside of the leaf before treating.",
+            recommendations = listOf("Tap the leaf over white paper and look for moving specks."),
+            treatmentOptions = listOf("Direct a spray of water at leaf undersides to dislodge mites."),
+            preventionMeasures = listOf("Keep plants adequately watered and protect natural mite predators.")
+        ),
+        "target spot" to DiseaseGuidance(
+            displayName = "Target Spot",
+            scientificName = "Corynespora cassiicola",
+            category = "Fungal",
+            symptoms = "Brown spots may enlarge and form rings that resemble early blight.",
+            managementSummary = "Inspect other leaves and fruit for spots and confirm the cause before treating.",
+            recommendations = listOf("Check nearby seedlings for similar spots."),
+            treatmentOptions = listOf("Remove affected lower leaves after harvesting the fruit above them."),
+            preventionMeasures = listOf("Clear crop debris after harvest and rotate crops.")
+        ),
+        "tomato yellow leaf curl virus" to DiseaseGuidance(
+            displayName = "Tomato Yellow Leaf Curl Virus",
+            scientificName = "TYLCV",
+            category = "Viral",
+            symptoms = "Small leaves curl upward and turn yellow along the edges or between veins. Growth may be stunted.",
+            managementSummary = "Check for whiteflies and keep suspected plants away from healthy transplants.",
+            recommendations = listOf("Check nearby plants for curled new growth and whiteflies."),
+            treatmentOptions = listOf("If only a few plants are confirmed infected, remove them to limit spread."),
+            preventionMeasures = listOf("Use healthy transplants and resistant varieties where available.")
         ),
         "healthy" to DiseaseGuidance(
             displayName = "Healthy",

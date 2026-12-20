@@ -1,6 +1,7 @@
 package com.ml.tomatoscan.utils
 
 import com.ml.tomatoscan.config.ModelConfig
+import com.ml.tomatoscan.data.DiseaseKnowledgeBase
 
 /**
  * Provides comprehensive information about the trained model for display in the app.
@@ -20,55 +21,27 @@ object ModelInfoProvider {
         return """
             🍅 TomatoScan Model Information
             
-            Model Version: ${ModelConfig.MODEL_VERSION}
-            Architecture: ${ModelConfig.MODEL_ARCHITECTURE}
-            Parameters: ${ModelConfig.MODEL_PARAMETERS}
-            Training Date: ${ModelConfig.MODEL_TRAINING_DATE}
-            
-            Training Configuration:
-            • Epochs: ${ModelConfig.MODEL_TRAINING_EPOCHS}
-            • Image Size: ${ModelConfig.YOLO_INPUT_SIZE}x${ModelConfig.YOLO_INPUT_SIZE}
-            • Augmentation: ${ModelConfig.TRAINING_AUGMENTATION_STRATEGY}
-            • Dataset Expansion: ${ModelConfig.PRE_TRAINING_EXPANSION}
-            
-            Supported Diseases (6 classes):
-            ${ModelConfig.DISEASE_CLASSES.mapIndexed { index, name -> "${index + 1}. $name" }.joinToString("\n")}
-            
-            Expected Performance:
-            • Accuracy (mAP50-95): ${String.format("%.1f%%", ModelConfig.MODEL_MAP50_95 * 100)}
-            • Inference Time: <500ms
-            • Detection Threshold: ${String.format("%.1f%%", ModelConfig.DETECTION_CONFIDENCE_THRESHOLD * 100)}
-            • Classification Threshold: ${String.format("%.1f%%", ModelConfig.CONFIDENCE_THRESHOLD * 100)}
+            ${getQuickSummary()}
+            Detection input: ${ModelConfig.YOLO_INPUT_SIZE}px
+            Classification input: ${ModelConfig.TFLITE_INPUT_SIZE}px
+
+            Classifier labels
+            ${ModelConfig.DISEASE_CLASSES.joinToString(", ")}
+
+            Detection threshold: ${ModelConfig.DETECTION_CONFIDENCE_THRESHOLD}
+            Classification threshold: ${ModelConfig.CONFIDENCE_THRESHOLD}
         """.trimIndent()
     }
-    
-    /**
-     * Gets training details for technical users
-     */
+
     fun getTrainingDetails(): String {
         return """
-            Training Methodology:
-            
-            ${AugmentationInfo.getAugmentationDescription()}
-            
-            Dataset: PlantVillage Tomato Diseases
-            Original Images: ~10,000
-            Augmented Images: ~70,000
-            
-            Training Split:
-            • Train: 70%
-            • Validation: 20%
-            • Test: 10%
-            
-            Augmentation Benefits:
-            ✓ Robust to camera angles (±15°)
-            ✓ Handles lighting variations (±20%)
-            ✓ Works with different distances (±10%)
-            ✓ Tolerates off-center captures
-            ✓ Adapts to color variations
+            Detector: ${ModelConfig.MODEL_ARCHITECTURE}, 458 training photos on PlantDoc, 57 test photos
+            Classifier: EfficientNetV2B0, fine-tuned on 8,906 training images
+            Validation images: 957
+            Test images: 990 (865 distinct sources unseen during training and validation)
         """.trimIndent()
     }
-    
+
     /**
      * Gets usage recommendations for users
      */
@@ -79,13 +52,13 @@ object ModelInfoProvider {
             
             ${recommendations.mapIndexed { index, rec -> "${index + 1}. $rec" }.joinToString("\n")}
             
-            What to Expect:
-            • High confidence (>70%): Reliable diagnosis
-            • Medium confidence (50-70%): Consider retaking photo
-            • Low confidence (<50%): Retake with better conditions
-            
+            Understanding a scan
+            A detection score describes how confidently the detector located a leaf.
+            A classification score describes how strongly the model favors one condition.
+            Compare the symptoms and inspect other leaves before deciding what to do.
+
             Model Limitations:
-            • Trained only on 6 specific diseases
+            • Recognizes only the listed classes
             • Requires clear leaf images
             • Works best with single leaf in frame
             • May struggle with severely damaged leaves
@@ -97,55 +70,18 @@ object ModelInfoProvider {
      */
     fun getQuickSummary(): String {
         return """
-            Model: ${ModelConfig.MODEL_ARCHITECTURE} (${ModelConfig.MODEL_VERSION})
-            Trained: ${ModelConfig.MODEL_TRAINING_DATE} (${ModelConfig.MODEL_TRAINING_EPOCHS} epochs)
-            Accuracy: ${String.format("%.1f%%", ModelConfig.MODEL_MAP50_95 * 100)}
-            Diseases: ${ModelConfig.DISEASE_CLASSES.size} classes
-            Augmentation: Dual-layer (7x expansion + runtime)
+            Detector: ${ModelConfig.MODEL_VERSION}
+            Classifier: ${ModelConfig.CLASSIFIER_VERSION} (${ModelConfig.DISEASE_CLASSES.size} classes)
+            ${getPerformanceExpectations()}
         """.trimIndent()
     }
-    
-    /**
-     * Gets disease class information
-     */
-    fun getDiseaseClassInfo(): Map<String, String> {
-        return mapOf(
-            "Bacterial Spot" to "Small dark spots with yellow halos on leaves",
-            "Early Blight" to "Concentric ring patterns (target spots) on older leaves",
-            "Late Blight" to "Water-soaked lesions with white fuzzy mold",
-            "Septoria Leaf Spot" to "Small circular spots with gray centers",
-            "Tomato Mosaic Virus" to "Mottled yellow-green patterns, leaf distortion",
-            "Healthy" to "Uniform green leaves with no disease symptoms"
-        )
-    }
-    
-    /**
-     * Gets performance expectations based on training
-     */
+
+    fun getDiseaseClassInfo(): Map<String, String> =
+        ModelConfig.DISEASE_CLASSES.associateWith { DiseaseKnowledgeBase.forDisease(it).symptoms }
+
     fun getPerformanceExpectations(): String {
-        return """
-            Expected Performance Metrics:
-            
-            Detection Stage:
-            • Speed: 200-300ms
-            • Confidence: >60% for valid tomato leaves
-            • False Positives: <5% (rejects non-tomato objects)
-            
-            Classification Stage:
-            • Speed: 100-200ms
-            • Accuracy: 90-95% on clear images
-            • Confidence: >50% for reliable diagnosis
-            
-            Total Pipeline:
-            • End-to-End: <500ms (without Gemini)
-            • With Gemini: 2-3 seconds (includes validation)
-            • Memory Usage: <50MB
-            
-            Robustness:
-            • Lighting: Handles ±20% brightness variation
-            • Angles: Tolerates ±15° rotation
-            • Distance: Works with ±10% scale changes
-            • Position: Handles off-center captures
-        """.trimIndent()
+        val detection = String.format("%.2f%%", ModelConfig.MODEL_MAP50_95 * 100)
+        val classification = String.format("%.2f%%", ModelConfig.CLASSIFIER_TEST_ACCURACY * 100)
+        return "Detector mAP50-95: $detection. Classifier accuracy on 865 distinct test sources: $classification. Field results may vary."
     }
 }

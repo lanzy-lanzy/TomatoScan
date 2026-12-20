@@ -1,6 +1,13 @@
 package com.ml.tomatoscan.ui.screens.analysis
 
 import android.net.Uri
+import com.ml.tomatoscan.analysis.FittedPhoto
+import androidx.compose.foundation.Canvas
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import coil.compose.AsyncImage
 import java.text.NumberFormat
 import androidx.compose.foundation.BorderStroke
@@ -25,7 +32,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.LocalHospital
-import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
@@ -35,6 +41,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -42,12 +49,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ml.tomatoscan.data.DiseaseKnowledgeBase
 import com.ml.tomatoscan.models.ScanResult
@@ -78,98 +83,56 @@ fun AnalysisContent(
             .navigationBarsPadding(),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Hero Analyzed Leaf Card with Overlaid Diagnosis & Severity
         Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(250.dp),
-            shape = RoundedCornerShape(26.dp),
-            shadowElevation = 6.dp
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
         ) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.primaryContainer))
-                AsyncImage(
-                    model = imageUri,
-                    contentDescription = "Photo submitted for this scan",
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop
-                )
-
-                // Gradient scrim for crisp overlaid badges and title
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0.0f to Color.Black.copy(alpha = 0.35f),
-                                    0.38f to Color.Transparent,
-                                    0.65f to Color.Black.copy(alpha = 0.45f),
-                                    1.0f to Color.Black.copy(alpha = 0.88f)
-                                )
-                            )
-                        )
-                )
-
-                // Top-left TFLite Badge
-                Surface(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(14.dp),
-                    shape = RoundedCornerShape(50),
-                    color = Color.Black.copy(alpha = 0.56f),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f))
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Memory,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Leaf scan",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
-                            fontWeight = FontWeight.SemiBold
-                        )
+            Column {
+                Box(Modifier.fillMaxWidth().height(252.dp).background(Color(0xFF10241C))) {
+                    var intrinsic by remember(imageUri) { mutableStateOf(Size.Zero) }
+                    val bounds = scanResult?.leafBounds
+                    AsyncImage(
+                        model = imageUri,
+                        contentDescription = if (bounds == null) "Submitted photo" else "Detected leaf outlined in green",
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Fit,
+                        onSuccess = { intrinsic = it.painter.intrinsicSize }
+                    )
+                    if (bounds != null && intrinsic.width > 0 && intrinsic.height > 0) {
+                        Canvas(Modifier.fillMaxSize()) {
+                            val frame = FittedPhoto(intrinsic.width.toInt(), intrinsic.height.toInt(),
+                                size.width.toInt(), size.height.toInt())
+                            val origin = Offset(frame.left + bounds.left * frame.width,
+                                frame.top + bounds.top * frame.height)
+                            val box = Size(bounds.width() * frame.width, bounds.height() * frame.height)
+                            drawRect(Color.Black.copy(alpha = 0.6f), origin, box, style = Stroke(4.dp.toPx()))
+                            drawRect(Color(0xFF89FFBC), origin, box, style = Stroke(2.dp.toPx()))
+                        }
                     }
                 }
-
-                Column(
-                    modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = when {
-                            uncertain -> "Needs another look"
-                            report != null -> "Scan assessment"
-                            else -> "Scan status"
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color.White.copy(alpha = 0.88f)
-                    )
-                    Text(
-                        text = diseaseName,
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = Color.White,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    if (scanResult?.leafBounds != null) {
+                        Text("Outlined leaf analyzed", style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary)
+                    }
+                    Text(if (uncertain) "Needs another look" else diseaseName,
+                        style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     guidance?.let {
-                        Text(
-                            text = "${it.category} • ${it.scientificName}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.88f)
-                        )
+                        Text(it.category + "  /  " + it.scientificName,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
+        }
+
+        TextButton(
+            onClick = { viewModel.setAnalysisImageUri(imageUri) },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(if (scanResult?.leafBounds == null) "Review this photo" else "Choose another leaf in this photo")
         }
 
         // 2. Confidence, Diagnostic Report & Disease Care Sections
@@ -217,7 +180,10 @@ fun ScanResultDetails(scanResult: ScanResult?, speechActions: @Composable () -> 
 
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         if (report == null && result.description.isNotBlank()) {
-            ResultSectionCard(Icons.Default.Warning, "What happened", listOf(result.description), MaterialTheme.colorScheme.error)
+            val failed = result.quality == "Error"
+            ResultSectionCard(if (failed) Icons.Default.Warning else Icons.Default.Lightbulb,
+                if (failed) "What happened" else "Description", listOf(result.description),
+                if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
         }
         if (report != null || score != null) {
             Surface(
@@ -228,7 +194,11 @@ fun ScanResultDetails(scanResult: ScanResult?, speechActions: @Composable () -> 
                 shadowElevation = 2.dp
             ) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("On-device model confidence", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    result.leafConfidence?.let { leaf ->
+                        Text("Leaf detection  " + NumberFormat.getPercentInstance().format(leaf),
+                            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    }
+                    Text("Disease classifier confidence", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     if (prediction != null) {
                         Text("Model prediction: $prediction", style = MaterialTheme.typography.bodyMedium)
                     }
@@ -240,10 +210,10 @@ fun ScanResultDetails(scanResult: ScanResult?, speechActions: @Composable () -> 
                             color = MaterialTheme.colorScheme.primary,
                             trackColor = MaterialTheme.colorScheme.surfaceVariant
                         )
-                        Text("How strongly the model favored this match. It is not measured accuracy or disease severity.",
+                        Text("This score describes the top match. It does not measure leaf damage.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
-                        Text("No fresh on-device score is available for this report.",
+                        Text("This report has no saved model score.",
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -266,10 +236,10 @@ fun ScanResultDetails(scanResult: ScanResult?, speechActions: @Composable () -> 
             DiagnosticReportCard(it, Modifier.fillMaxWidth(),
                 showConfidenceAssessment = false, showManagement = !uncertain && !differs)
         }
-        if (!uncertain && !differs && result.treatmentOptions.isNotEmpty() && report != null) {
+        if (!uncertain && !differs && result.treatmentOptions.isNotEmpty() && result.quality != "Error") {
             ResultSectionCard(Icons.Default.LocalHospital, "Treatment options to discuss", result.treatmentOptions, MaterialTheme.colorScheme.primary)
         }
-        if (!uncertain && !differs && result.preventionMeasures.isNotEmpty() && report != null) {
+        if (!uncertain && !differs && result.preventionMeasures.isNotEmpty() && result.quality != "Error") {
             ResultSectionCard(Icons.Default.Shield, "Prevention measures", result.preventionMeasures, MaterialTheme.colorScheme.primary)
         }
     }

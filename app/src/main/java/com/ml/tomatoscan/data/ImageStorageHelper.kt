@@ -107,6 +107,13 @@ class ImageStorageHelper(private val context: Context) {
     /**
      * Save image to internal storage and return file path
      */
+    fun saveJpeg(bytes: ByteArray): String? = try {
+        File.createTempFile("analysis_", ".jpg", imageDirectory).apply { writeBytes(bytes) }.absolutePath
+    } catch (error: java.io.IOException) {
+        Log.w("ImageStorageHelper", "Unable to back up scan photo", error)
+        null
+    }
+
     suspend fun saveImageToInternalStorage(uri: Uri): String? {
         return try {
             val inputStream = context.contentResolver.openInputStream(uri)

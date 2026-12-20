@@ -140,18 +140,14 @@ class PerformanceIntegrationTest {
     fun testTFLiteClassificationPerformance() = runBlocking {
         val testImage = createTestImage(DiseaseClass.HEALTHY)
         
-        // Preprocess image for classification
-        val preprocessedImage = com.ml.tomatoscan.utils.ImagePreprocessor
-            .preprocessForClassification(testImage)
-        
         // Warm up
-        diseaseClassifier.classify(preprocessedImage)
+        diseaseClassifier.classify(testImage)
         
         // Measure classification performance
         val measurements = mutableListOf<Long>()
         repeat(10) {
             val startTime = System.currentTimeMillis()
-            diseaseClassifier.classify(preprocessedImage)
+            diseaseClassifier.classify(testImage)
             val elapsedTime = System.currentTimeMillis() - startTime
             measurements.add(elapsedTime)
         }
@@ -373,6 +369,10 @@ class PerformanceIntegrationTest {
             DiseaseClass.SEPTORIA_LEAF_SPOT -> android.graphics.Color.rgb(160, 82, 45)
             DiseaseClass.BACTERIAL_SPOT -> android.graphics.Color.rgb(128, 128, 0)
             DiseaseClass.HEALTHY -> android.graphics.Color.rgb(34, 139, 34)
+            DiseaseClass.LEAF_MOLD -> android.graphics.Color.rgb(107, 142, 35)
+            DiseaseClass.SPIDER_MITES_TWO_SPOTTED_SPIDER_MITE -> android.graphics.Color.rgb(184, 134, 11)
+            DiseaseClass.TARGET_SPOT -> android.graphics.Color.rgb(165, 42, 42)
+            DiseaseClass.TOMATO_YELLOW_LEAF_CURL_VIRUS -> android.graphics.Color.rgb(154, 205, 50)
             DiseaseClass.UNCERTAIN -> android.graphics.Color.rgb(128, 128, 128)
         }
         

@@ -10,9 +10,9 @@ import com.ml.tomatoscan.models.DiseaseClass
 interface DiseaseClassifier {
     /**
      * Classifies the disease present in the leaf image.
-     * The input bitmap should be preprocessed to the model's expected dimensions (224x224).
+     * The classifier handles resizing and padding.
      *
-     * @param bitmap Cropped leaf image (should be 224x224 pixels)
+     * @param bitmap Cropped leaf image
      * @return Classification result with disease class, confidence, and all probabilities
      */
     suspend fun classify(bitmap: Bitmap): ClassificationResult

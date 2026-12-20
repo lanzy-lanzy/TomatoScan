@@ -11,6 +11,7 @@ import com.ml.tomatoscan.config.ModelConfig
 import com.ml.tomatoscan.utils.ModelPerformanceMonitor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.tensorflow.lite.DataType
 import org.tensorflow.lite.Interpreter
 import org.tensorflow.lite.support.common.FileUtil
 import java.nio.ByteBuffer
@@ -58,19 +59,26 @@ class YoloLeafDetector(private val context: Context) : LeafDetector {
                 setNumThreads(NUM_THREADS)
                 setUseNNAPI(false) // Disable NNAPI for better compatibility
             }
-            interpreter = Interpreter(modelBuffer, options)
-            val inputShape = interpreter?.getInputTensor(0)?.shape()
-            isChannelsFirst = inputShape != null && inputShape.size == 4 && inputShape[1] == PIXEL_SIZE
+            val model = Interpreter(modelBuffer, options)
+            interpreter = model
+            val input = model.getInputTensor(0)
+            val output = model.getOutputTensor(0)
+            val inputShape = input.shape()
+            isChannelsFirst = inputShape.contentEquals(intArrayOf(1, 3, inputSize, inputSize))
+            check(input.dataType() == DataType.FLOAT32 && (isChannelsFirst ||
+                inputShape.contentEquals(intArrayOf(1, inputSize, inputSize, 3)))) { "Invalid detector input" }
+            check(output.dataType() == DataType.FLOAT32 &&
+                output.shape().contentEquals(intArrayOf(1, 5, 8400))) { "Expected a single-class YOLO11s detector" }
             Log.d(
                 TAG,
                 "YOLOv11 model loaded successfully from ${ModelConfig.YOLO_MODEL_PATH} | " +
-                    "inputShape=${inputShape?.joinToString(",", "[", "]")} | " +
+                    "inputShape=${inputShape.joinToString(",", "[", "]")} | " +
                     "layout=${if (isChannelsFirst) "NCHW" else "NHWC"}"
             )
         } catch (e: Exception) {
             Log.e(TAG, "Error loading YOLOv11 model: ${e.message}", e)
             Log.w(TAG, "YOLOv11 detector will not function until model is available at ${ModelConfig.YOLO_MODEL_PATH}")
-            // Don't throw exception - allow app to continue with degraded functionality
+            interpreter?.close()
             interpreter = null
         }
     }
@@ -97,31 +105,28 @@ class YoloLeafDetector(private val context: Context) : LeafDetector {
                 if (preprocessedBitmap !== bitmap) preprocessedBitmap.recycle()
             }
             
-            // Prepare output buffer
-            // YOLOv11 output format: [1, num_classes+4, num_detections] 
-            // For example: [1, 10, 8400] where 10 = 4 bbox coords + 6 class scores
-            val outputShape = interpreter.getOutputTensor(0).shape()
-            Log.d(TAG, "Model output shape: [${outputShape.joinToString(", ")}]")
-            
-            val numValues = outputShape[1]  // e.g., 10
-            val numDetections = outputShape[2]  // e.g., 8400
-            val outputBuffer = Array(1) { Array(numValues) { FloatArray(numDetections) } }
-            
-            // Run inference
+            val outputBuffer = Array(1) { Array(5) { FloatArray(8400) } }
             val startTime = System.currentTimeMillis()
-            interpreter.run(inputBuffer, outputBuffer)
+            synchronized(interpreter) {
+                check(this@YoloLeafDetector.interpreter === interpreter) { "Detector closed" }
+                interpreter.run(inputBuffer, outputBuffer)
+            }
             val inferenceTime = System.currentTimeMillis() - startTime
             Log.d(TAG, "YOLOv11 inference completed in ${inferenceTime}ms")
             
             // Record performance metrics
             ModelPerformanceMonitor.recordDetectionTime(inferenceTime)
             
-            // Parse detections (transpose the output)
-            val detections = parseDetectionsTransposed(outputBuffer[0], bitmap, transform)
-            
-            // Apply Non-Maximum Suppression
-            val filteredDetections = applyNMS(detections)
-            
+            // Remove overlapping candidates before allocating any bitmap crops.
+            val candidates = parseDetectionsTransposed(outputBuffer[0], transform)
+            val filteredDetections = applyNMS(candidates).map { candidate ->
+                DetectionResult(
+                    boundingBox = candidate.boundingBox,
+                    confidence = candidate.confidence,
+                    croppedBitmap = cropBoundingBox(bitmap, candidate.boundingBox)
+                )
+            }
+
             Log.d(TAG, "Detected ${filteredDetections.size} leaves after NMS")
             
             // Record confidence if we have detections
@@ -133,7 +138,7 @@ class YoloLeafDetector(private val context: Context) : LeafDetector {
             
         } catch (e: Exception) {
             Log.e(TAG, "Error during leaf detection: ${e.message}", e)
-            emptyList()
+            throw e
         }
     }
     
@@ -208,49 +213,18 @@ class YoloLeafDetector(private val context: Context) : LeafDetector {
     }
 
     
-    /**
-     * Parses transposed YOLOv11 output into DetectionResult objects
-     * Output format: [num_values, num_detections] where values are [x, y, w, h, class_scores...]
-     */
+    private data class Candidate(val boundingBox: RectF, val confidence: Float)
+
     private fun parseDetectionsTransposed(
         output: Array<FloatArray>,
-        originalBitmap: Bitmap,
         transform: LetterboxTransform
-    ): List<DetectionResult> {
-        val detections = mutableListOf<DetectionResult>()
-        
-        val numDetections = output[0].size
-        Log.d(TAG, "Total detections from model: $numDetections")
-        
-        var maxConfidence = 0f
-        var detectionsAboveThreshold = 0
-        
-        // Iterate through each detection
-        for (i in 0 until numDetections) {
-            // Get class scores (indices 4 onwards)
-            // Find the class with highest confidence
-            var confidence = 0f
-            var bestClassIdx = 4
-            for (j in 4 until output.size) {
-                if (output[j][i] > confidence) {
-                    confidence = output[j][i]
-                    bestClassIdx = j
-                }
-            }
-            
-            if (confidence > maxConfidence) {
-                maxConfidence = confidence
-                // Log the best detection for debugging with all values
-                if (i < 3) {  // Only log first few
-                    Log.d(TAG, "Detection $i: [0]=${output[0][i]}, [1]=${output[1][i]}, [2]=${output[2][i]}, [3]=${output[3][i]}, [4]=${output[4][i]}, [5]=${output[5][i]}, bestClass=$bestClassIdx, conf=$confidence")
-                }
-            }
-            
-            // Filter by confidence threshold
+    ): List<Candidate> {
+        val detections = mutableListOf<Candidate>()
+        for (i in output[4].indices) {
+            val confidence = output[4][i]
+            check(confidence in 0f..1f) { "Invalid detector score" }
             if (confidence < confidenceThreshold) continue
-            
-            detectionsAboveThreshold++
-            
+
             // YOLOv11 outputs [cx, cy, w, h] (normalized 0..1, or 0..inputSize if pixel-scaled)
             val rawCx = output[0][i]
             val rawCy = output[1][i]
@@ -270,48 +244,19 @@ class YoloLeafDetector(private val context: Context) : LeafDetector {
             ) ?: continue
             val (left, top, right, bottom) = box
             
-            // Extract class probabilities (indices 4-9 are disease classes)
-            val classProbabilities = mutableMapOf<Int, Float>()
-            for (j in 4 until output.size) {
-                classProbabilities[j - 4] = output[j][i]
-            }
-            
-            // Debug high confidence detections
-            if (detectionsAboveThreshold <= 3) {
-                Log.d(TAG, "High conf detection: cx=$cx, cy=$cy, w=$w, h=$h -> bbox=[$left, $top, $right, $bottom], conf=$confidence, classes=$classProbabilities")
-            }
-            
-            val boundingBox = RectF(left, top, right, bottom)
-            
-            // Crop the leaf region from original bitmap
-            val croppedBitmap = cropBoundingBox(originalBitmap, boundingBox)
-            
-            detections.add(
-                DetectionResult(
-                    boundingBox = boundingBox,
-                    confidence = confidence,
-                    croppedBitmap = croppedBitmap,
-                    classProbabilities = classProbabilities
-                )
-            )
+            detections.add(Candidate(RectF(left, top, right, bottom), confidence))
         }
-        
-        Log.d(TAG, "Max confidence found: $maxConfidence, threshold: $confidenceThreshold")
-        Log.d(TAG, "Detections above threshold: $detectionsAboveThreshold")
-        
-        // Sort by confidence (highest first)
-        return detections.sortedByDescending { it.confidence }
+        return detections
     }
 
-    
     /**
      * Applies Non-Maximum Suppression to filter overlapping detections
      * Keeps only the highest confidence detection for overlapping boxes
      */
-    private fun applyNMS(detections: List<DetectionResult>): List<DetectionResult> {
+    private fun applyNMS(detections: List<Candidate>): List<Candidate> {
         if (detections.isEmpty()) return emptyList()
         
-        val selected = mutableListOf<DetectionResult>()
+        val selected = mutableListOf<Candidate>()
         val sorted = detections.sortedByDescending { it.confidence }
         
         for (detection in sorted) {
@@ -393,26 +338,21 @@ class YoloLeafDetector(private val context: Context) : LeafDetector {
         val cropWidth = paddedRight - paddedLeft
         val cropHeight = paddedBottom - paddedTop
         
-        // Ensure valid dimensions
-        if (cropWidth <= 0 || cropHeight <= 0) {
-            Log.w(TAG, "Invalid crop dimensions: width=$cropWidth, height=$cropHeight. Using full image.")
-            return bitmap
-        }
-        
-        return try {
-            Bitmap.createBitmap(bitmap, paddedLeft, paddedTop, cropWidth, cropHeight)
-        } catch (e: Exception) {
-            Log.e(TAG, "Error cropping bitmap: ${e.message}", e)
-            bitmap // Return original bitmap on error
-        }
+        require(cropWidth > 0 && cropHeight > 0) { "Empty leaf crop" }
+        return Bitmap.createBitmap(bitmap, paddedLeft, paddedTop, cropWidth, cropHeight)
     }
-    
+
     /**
      * Releases resources when detector is no longer needed
      */
     fun close() {
-        interpreter?.close()
-        interpreter = null
+        val model = interpreter ?: return
+        synchronized(model) {
+            if (interpreter === model) {
+                interpreter = null
+                model.close()
+            }
+        }
         Log.d(TAG, "YoloLeafDetector resources released")
     }
 }

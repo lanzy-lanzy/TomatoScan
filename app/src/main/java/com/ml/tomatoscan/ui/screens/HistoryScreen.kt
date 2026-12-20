@@ -36,7 +36,7 @@ import coil.compose.AsyncImage
 import coil.ImageLoader
 import coil.request.ImageRequest
 import com.ml.tomatoscan.models.ScanResult
-import com.ml.tomatoscan.ui.components.DiagnosticReportCard
+import com.ml.tomatoscan.ui.screens.analysis.ScanResultDetails
 import com.ml.tomatoscan.utils.DatabaseImageFetcher
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -296,7 +296,7 @@ fun HistoryItem(
     val dateFormat = remember { SimpleDateFormat("MMM dd, yyyy • HH:mm", Locale.getDefault()) }
     val diseaseColor = getHistoryDiseaseColor(scanResult.severity)
 
-    val displayName = scanResult.diagnosticReport?.diseaseName?.takeIf { it.isNotBlank() }
+    val displayName = if (scanResult.quality == "Uncertain") "Needs another look" else scanResult.diagnosticReport?.diseaseName?.takeIf { it.isNotBlank() }
         ?: if (scanResult.diseaseDetected.isNotEmpty() && scanResult.diseaseDetected != "Unknown")
             scanResult.diseaseDetected else scanResult.quality
 
@@ -502,16 +502,9 @@ fun ScanResultDetailDialog(
     val context = LocalContext.current
     val dateFormat = remember { SimpleDateFormat("EEE, MMM dd, yyyy • HH:mm", Locale.getDefault()) }
     val diseaseColor = getHistoryDiseaseColor(scanResult.severity)
-    val displayName = scanResult.diagnosticReport?.diseaseName?.takeIf { it.isNotBlank() }
+    val displayName = if (scanResult.quality == "Uncertain") "Needs another look" else scanResult.diagnosticReport?.diseaseName?.takeIf { it.isNotBlank() }
         ?: if (scanResult.diseaseDetected.isNotEmpty() && scanResult.diseaseDetected != "Unknown")
             scanResult.diseaseDetected else scanResult.quality
-
-    val confidencePercent = scanResult.confidencePercentage
-    val (confidenceColor, reliabilityLabel) = when {
-        confidencePercent >= 80f -> Pair(Color(0xFF2E7D32), "High Reliability")
-        confidencePercent >= 50f -> Pair(Color(0xFFEF6C00), "Medium Reliability")
-        else -> Pair(Color(0xFFC62828), "Low Reliability")
-    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -674,162 +667,9 @@ fun ScanResultDetailDialog(
                         }
                     }
 
-                    // Confidence & Reliability Meter Card
                     item {
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 18.dp),
-                            shape = RoundedCornerShape(20.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            shadowElevation = 2.dp
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(36.dp)
-                                                .clip(CircleShape)
-                                                .background(confidenceColor.copy(alpha = 0.14f)),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Verified,
-                                                contentDescription = null,
-                                                tint = confidenceColor,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.width(12.dp))
-                                        Column {
-                                            Text(
-                                                text = stringResource(id = com.ml.tomatoscan.R.string.label_confidence),
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                            Text(
-                                                text = scanResult.formattedConfidence,
-                                                style = MaterialTheme.typography.titleLarge,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                color = confidenceColor
-                                            )
-                                        }
-                                    }
-
-                                    Surface(
-                                        shape = RoundedCornerShape(50),
-                                        color = confidenceColor.copy(alpha = 0.12f)
-                                    ) {
-                                        Text(
-                                            text = reliabilityLabel,
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = confidenceColor
-                                        )
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(12.dp))
-
-                                LinearProgressIndicator(
-                                    progress = { (confidencePercent / 100f).coerceIn(0f, 1f) },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(8.dp)
-                                        .clip(RoundedCornerShape(50)),
-                                    color = confidenceColor,
-                                    trackColor = confidenceColor.copy(alpha = 0.16f)
-                                )
-                            }
-                        }
-                    }
-
-                    // Formal Diagnostic Report Card (if available)
-                    scanResult.diagnosticReport?.let { report ->
-                        item {
-                            Box(modifier = Modifier.padding(horizontal = 18.dp)) {
-                                DiagnosticReportCard(
-                                    diagnosticReport = report,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                        }
-                    } ?: run {
-                        if (scanResult.description.isNotEmpty()) {
-                            item {
-                                Surface(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 18.dp),
-                                    shape = RoundedCornerShape(20.dp),
-                                    color = MaterialTheme.colorScheme.surface,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                                ) {
-                                    Column(modifier = Modifier.padding(16.dp)) {
-                                        Text(
-                                            text = stringResource(id = com.ml.tomatoscan.R.string.label_description),
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Spacer(modifier = Modifier.height(6.dp))
-                                        Text(
-                                            text = scanResult.description,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Recommendations
-                    if (scanResult.recommendations.isNotEmpty()) {
-                        item {
-                            Box(modifier = Modifier.padding(horizontal = 18.dp)) {
-                                DetailSection(
-                                    title = stringResource(id = com.ml.tomatoscan.R.string.label_recommendations),
-                                    items = scanResult.recommendations,
-                                    icon = Icons.Default.Lightbulb,
-                                    accentColor = Color(0xFFF57C00)
-                                )
-                            }
-                        }
-                    }
-
-                    // Treatment Options
-                    if (scanResult.treatmentOptions.isNotEmpty()) {
-                        item {
-                            Box(modifier = Modifier.padding(horizontal = 18.dp)) {
-                                DetailSection(
-                                    title = stringResource(id = com.ml.tomatoscan.R.string.label_treatment_options),
-                                    items = scanResult.treatmentOptions,
-                                    icon = Icons.Default.LocalHospital,
-                                    accentColor = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                        }
-                    }
-
-                    // Prevention Measures
-                    if (scanResult.preventionMeasures.isNotEmpty()) {
-                        item {
-                            Box(modifier = Modifier.padding(horizontal = 18.dp)) {
-                                DetailSection(
-                                    title = stringResource(id = com.ml.tomatoscan.R.string.label_prevention_measures),
-                                    items = scanResult.preventionMeasures,
-                                    icon = Icons.Default.Shield,
-                                    accentColor = Color(0xFF2E7D32)
-                                )
-                            }
+                        Box(Modifier.padding(horizontal = 18.dp)) {
+                            ScanResultDetails(scanResult)
                         }
                     }
                 }
@@ -880,70 +720,6 @@ fun DetailRow(label: String, value: String) {
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-    }
-}
-
-@Composable
-fun DetailSection(
-    title: String,
-    items: List<String>,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    accentColor: Color = MaterialTheme.colorScheme.primary
-) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        shadowElevation = 1.dp
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(accentColor.copy(alpha = 0.14f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = accentColor
-                    )
-                }
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items.forEach { item ->
-                    Row(verticalAlignment = Alignment.Top) {
-                        Box(
-                            modifier = Modifier
-                                .padding(top = 7.dp)
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(accentColor)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = item,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        }
     }
 }
 

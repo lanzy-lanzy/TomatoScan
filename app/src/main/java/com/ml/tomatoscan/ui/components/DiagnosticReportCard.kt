@@ -123,7 +123,7 @@ fun DiagnosticReportCard(
             if (diagnosticReport.observedSymptoms.isNotBlank()) {
                 Spacer(modifier = Modifier.height(14.dp))
                 DiagnosticSection(
-                    title = "Observed Symptoms",
+                    title = "Symptoms to compare",
                     icon = Icons.Default.Visibility,
                     accentColor = Color(0xFF1565C0)
                 ) {

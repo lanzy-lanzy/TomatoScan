@@ -36,27 +36,7 @@ android {
             properties.getProperty("enable.caching", "true")
         )
 
-        // Model version constants
-        buildConfigField(
-            "String",
-            "MODEL_VERSION",
-            "\"v2.0-30epochs\""
-        )
-        buildConfigField(
-            "int",
-            "MODEL_TRAINING_EPOCHS",
-            "30"
-        )
-        buildConfigField(
-            "String",
-            "YOLO_MODEL_VERSION",
-            "\"1.0.0\""
-        )
-        buildConfigField(
-            "String",
-            "TFLITE_MODEL_VERSION",
-            "\"1.0.0\""
-        )
+        // Offline model metadata lives in ModelConfig.
         buildConfigField(
             "String",
             "GEMINI_MODEL_NAME",

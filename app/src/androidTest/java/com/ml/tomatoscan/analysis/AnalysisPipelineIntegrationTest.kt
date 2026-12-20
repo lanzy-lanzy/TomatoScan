@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.ml.tomatoscan.R
+import com.ml.tomatoscan.config.ModelConfig
 import com.ml.tomatoscan.data.GeminiApi
 import com.ml.tomatoscan.data.ResultCacheImpl
 import com.ml.tomatoscan.ml.TFLiteDiseaseClassifier
@@ -72,23 +74,41 @@ class AnalysisPipelineIntegrationTest {
         diseaseClassifier.close()
     }
     
+    @Test
+    fun offlineScanClassifiesDetectedLeafWithEfficientNet() = runBlocking {
+        val samples = listOf(
+            R.drawable.disease_early_blight,
+            R.drawable.disease_bacterial_spot,
+            R.drawable.disease_late_blight,
+            R.drawable.disease_septoria_leaf_spot,
+            R.drawable.disease_mosaic_virus
+        )
+        val options = BitmapFactory.Options().apply { inScaled = false }
+        for (sample in samples) {
+            val image = BitmapFactory.decodeResource(context.resources, sample, options)
+            val result = pipeline.analyzeFallback(image)
+            if (!result.success) continue
+
+            val crop = requireNotNull(result.detectionResult).croppedBitmap
+            val expected = diseaseClassifier.classify(crop)
+            val report = requireNotNull(result.diagnosticReport)
+            assertEquals(expected, result.classificationResult)
+            assertEquals(expected.diseaseClass.displayName, report.diseaseName)
+            assertEquals(ModelConfig.CLASSIFIER_VERSION, report.modelVersion)
+            return@runBlocking
+        }
+        fail("No bundled leaf photo passed detection and classification")
+    }
+
     /**
      * Test 12.1.1: Test complete pipeline with sample images for each disease class
      * 
      * This test verifies that the pipeline can successfully process images
-     * for all 7 disease classes and produce valid results.
+     * for all supported classes and produce valid results.
      */
     @Test
     fun testPipelineWithAllDiseaseClasses() = runBlocking {
-        val diseaseClasses = listOf(
-            DiseaseClass.EARLY_BLIGHT,
-            DiseaseClass.LATE_BLIGHT,
-            DiseaseClass.TOMATO_MOSAIC_VIRUS,
-            DiseaseClass.SEPTORIA_LEAF_SPOT,
-            DiseaseClass.BACTERIAL_SPOT,
-            DiseaseClass.HEALTHY,
-            DiseaseClass.UNCERTAIN
-        )
+        val diseaseClasses = diseaseClassifier.getSupportedClasses()
         
         for (diseaseClass in diseaseClasses) {
             // Create a test image (simple colored bitmap for testing)
@@ -252,6 +272,10 @@ class AnalysisPipelineIntegrationTest {
             DiseaseClass.SEPTORIA_LEAF_SPOT -> android.graphics.Color.rgb(160, 82, 45)
             DiseaseClass.BACTERIAL_SPOT -> android.graphics.Color.rgb(128, 128, 0)
             DiseaseClass.HEALTHY -> android.graphics.Color.rgb(34, 139, 34)
+            DiseaseClass.LEAF_MOLD -> android.graphics.Color.rgb(107, 142, 35)
+            DiseaseClass.SPIDER_MITES_TWO_SPOTTED_SPIDER_MITE -> android.graphics.Color.rgb(184, 134, 11)
+            DiseaseClass.TARGET_SPOT -> android.graphics.Color.rgb(165, 42, 42)
+            DiseaseClass.TOMATO_YELLOW_LEAF_CURL_VIRUS -> android.graphics.Color.rgb(154, 205, 50)
             DiseaseClass.UNCERTAIN -> android.graphics.Color.rgb(128, 128, 128)
         }
         

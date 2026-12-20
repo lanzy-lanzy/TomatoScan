@@ -48,8 +48,8 @@ class HistoryRepository(private val context: Context) {
             
             // Convert image to byte array for storage
             val imageData = when {
-                imageUri != null -> imageStorageHelper.uriToByteArray(imageUri)
                 bitmap != null -> imageStorageHelper.bitmapToByteArray(bitmap)
+                imageUri != null -> imageStorageHelper.uriToByteArray(imageUri)
                 else -> null
             }
             
@@ -58,7 +58,7 @@ class HistoryRepository(private val context: Context) {
             }
             
             // Save image to internal storage as backup (optional)
-            val imagePath = imageUri?.let { imageStorageHelper.saveImageToInternalStorage(it) }
+            val imagePath = imageData?.let { imageStorageHelper.saveJpeg(it) }
             
             val analysisEntity = AnalysisEntity(
                 imageData = imageData ?: ByteArray(0),
@@ -106,6 +106,8 @@ class HistoryRepository(private val context: Context) {
                     recommendations = entity.recommendations,
                     treatmentOptions = entity.treatmentOptions,
                     preventionMeasures = entity.preventionMeasures,
+                    onDeviceConfidence = entity.diagnosticReport?.modelConfidence,
+                    onDeviceDiagnosis = entity.diagnosticReport?.modelLabel,
                     diagnosticReport = entity.diagnosticReport
                 )
             }

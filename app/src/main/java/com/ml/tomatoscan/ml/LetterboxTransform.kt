@@ -1,15 +1,13 @@
 package com.ml.tomatoscan.ml
 
-import kotlin.math.min
-
 /** The actual bitmap size and placement used to draw the letterboxed model input. */
 internal class LetterboxTransform private constructor(
     private val inputSize: Int,
     val scaledWidth: Int,
     val scaledHeight: Int,
 ) {
-    val offsetX = (inputSize - scaledWidth) / 2f
-    val offsetY = (inputSize - scaledHeight) / 2f
+    val offsetX = ((inputSize - scaledWidth) / 2).toFloat()
+    val offsetY = ((inputSize - scaledHeight) / 2).toFloat()
 
     data class Box(val left: Float, val top: Float, val right: Float, val bottom: Float)
 
@@ -31,11 +29,11 @@ internal class LetterboxTransform private constructor(
     companion object {
         fun create(width: Int, height: Int, inputSize: Int): LetterboxTransform {
             require(width > 0 && height > 0 && inputSize > 0)
-            val scale = min(inputSize.toFloat() / width, inputSize.toFloat() / height)
+            val longest = maxOf(width, height)
             return LetterboxTransform(
                 inputSize,
-                (width * scale).toInt().coerceIn(1, inputSize),
-                (height * scale).toInt().coerceIn(1, inputSize),
+                (width * inputSize / longest).coerceIn(1, inputSize),
+                (height * inputSize / longest).coerceIn(1, inputSize),
             )
         }
     }

@@ -10,13 +10,13 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * AI provider router orchestrating primary cloud AI (Google Gemini) with automatic
- * offline fallback to on-device YOLOv11 TFLite + [com.ml.tomatoscan.data.DiseaseKnowledgeBase].
+ * offline fallback to on-device EfficientNetV2B0 TFLite + [com.ml.tomatoscan.data.DiseaseKnowledgeBase].
  *
  * Routing matrix:
  * - Online + Valid Gemini API Key        -> Primary: Google Gemini
- * - Offline                              -> On-Device YOLOv11 TFLite (0 wasted network calls)
- * - Gemini Unconfigured                  -> On-Device YOLOv11 TFLite
- * - Gemini Transient Failure (5xx/net)   -> Automatic fallback to On-Device YOLOv11 TFLite
+ * - Offline                              -> On-Device EfficientNetV2B0 TFLite (0 wasted network calls)
+ * - Gemini Unconfigured                  -> On-Device EfficientNetV2B0 TFLite
+ * - Gemini Transient Failure (5xx/net)   -> Automatic fallback to On-Device EfficientNetV2B0 TFLite
  * - Gemini Authentication Failure        -> Surface auth error transparently (never masked as offline)
  * - Connectivity Restored                -> Automatic recovery back to Google Gemini
  */
@@ -59,10 +59,10 @@ class AiProviderRouter(
                 AiProviderType.GEMINI to "Google Gemini active (Online & API key configured)"
             }
             geminiConfigured && !networkAvailable -> {
-                AiProviderType.ON_DEVICE_TFLITE to "Offline — using on-device YOLOv11 TFLite (auto-recovers to Gemini when online)"
+                AiProviderType.ON_DEVICE_TFLITE to "Offline — using on-device EfficientNetV2B0 TFLite (auto-recovers to Gemini when online)"
             }
             else -> {
-                AiProviderType.ON_DEVICE_TFLITE to "On-device YOLOv11 TFLite active (add a Gemini API key in Settings for cloud reports)"
+                AiProviderType.ON_DEVICE_TFLITE to "On-device EfficientNetV2B0 TFLite active (add a Gemini API key in Settings for cloud reports)"
             }
         }
 
@@ -80,7 +80,7 @@ class AiProviderRouter(
     /**
      * Attempts diagnostic report generation with Google Gemini when configured and online.
      * Returns [AiProviderResult.Failure] with classified error details when falling back to
-     * on-device YOLOv11 TFLite or when an authentication error occurs.
+     * on-device EfficientNetV2B0 TFLite or when an authentication error occurs.
      */
     suspend fun generateDiagnosticReport(
         croppedLeaf: Bitmap,
@@ -132,13 +132,13 @@ class AiProviderRouter(
                         return primaryResult
                     }
 
-                    // Transient failure -> fall back to on-device YOLOv11 TFLite
+                    // Transient failure -> fall back to on-device EfficientNetV2B0 TFLite
                     updateActiveStatus(
                         activeProvider = AiProviderType.ON_DEVICE_TFLITE,
                         geminiConfigured = true,
                         networkAvailable = networkAvailable,
                         authError = null,
-                        message = "Gemini temporarily unavailable — using on-device YOLOv11 TFLite"
+                        message = "Gemini temporarily unavailable — using on-device EfficientNetV2B0 TFLite"
                     )
                     return primaryResult
                 }
@@ -147,9 +147,9 @@ class AiProviderRouter(
 
         // Offline or Gemini unconfigured -> 0 wasted Gemini calls; fall back cleanly to on-device TFLite
         val fallbackMessage = if (!geminiConfigured) {
-            "Gemini API key not configured — using on-device YOLOv11 TFLite."
+            "Gemini API key not configured — using on-device EfficientNetV2B0 TFLite."
         } else {
-            "Device offline — using on-device YOLOv11 TFLite."
+            "Device offline — using on-device EfficientNetV2B0 TFLite."
         }
 
         updateActiveStatus(

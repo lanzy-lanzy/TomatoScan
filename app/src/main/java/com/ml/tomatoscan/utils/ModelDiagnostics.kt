@@ -35,6 +35,12 @@ object ModelDiagnostics {
             info.add("✓ Model file found: ${ModelConfig.YOLO_MODEL_PATH}")
         }
         
+        if (!checkModelFileExists(context, ModelConfig.TFLITE_MODEL_PATH)) {
+            issues.add("Classifier file not found: ${ModelConfig.TFLITE_MODEL_PATH}")
+        } else {
+            info.add("✓ Classifier: ${ModelConfig.CLASSIFIER_VERSION} (${ModelConfig.TFLITE_INPUT_SIZE}px)")
+        }
+
         // Check 2: Model file size
         val modelSize = getModelFileSize(context)
         if (modelSize > 0) {
@@ -57,8 +63,8 @@ object ModelDiagnostics {
         }
         
         // Check 4: Disease classes count
-        if (ModelConfig.DISEASE_CLASSES.size != 6) {
-            issues.add("Expected 6 disease classes, found ${ModelConfig.DISEASE_CLASSES.size}")
+        if (ModelConfig.DISEASE_CLASSES.size != 10) {
+            issues.add("Expected 10 disease classes, found ${ModelConfig.DISEASE_CLASSES.size}")
         } else {
             info.add("✓ Disease classes count: ${ModelConfig.DISEASE_CLASSES.size}")
         }
@@ -77,13 +83,13 @@ object ModelDiagnostics {
         }
         
         // Check 6: Model version
-        info.add("✓ Model version: ${ModelConfig.MODEL_VERSION}")
+        info.add("✓ Detector version: ${ModelConfig.MODEL_VERSION}")
         info.add("✓ Training date: ${ModelConfig.MODEL_TRAINING_DATE}")
-        info.add("✓ Training epochs: ${ModelConfig.MODEL_TRAINING_EPOCHS}")
+        info.add("✓ Detector mAP50: ${String.format("%.2f%%", ModelConfig.MODEL_MAP50 * 100)}")
         
         // Check 7: Performance expectations
-        info.add("✓ Expected accuracy: ${String.format("%.1f%%", ModelConfig.MODEL_MAP50_95 * 100)}")
-        info.add("✓ Augmentation: ${ModelConfig.TRAINING_AUGMENTATION_STRATEGY}")
+        info.add("✓ Detector mAP50-95: ${String.format("%.1f%%", ModelConfig.MODEL_MAP50_95 * 100)}")
+        info.add("✓ Classifier accuracy (865 distinct test sources): ${String.format("%.2f%%", ModelConfig.CLASSIFIER_TEST_ACCURACY * 100)}")
         
         val status = when {
             issues.isNotEmpty() -> DiagnosticStatus.ERROR
@@ -102,10 +108,10 @@ object ModelDiagnostics {
     /**
      * Checks if the model file exists in assets
      */
-    private fun checkModelFileExists(context: Context): Boolean {
+    private fun checkModelFileExists(context: Context, path: String = ModelConfig.YOLO_MODEL_PATH): Boolean {
         return try {
             val assetFiles = context.assets.list("") ?: emptyArray()
-            assetFiles.contains(ModelConfig.YOLO_MODEL_PATH)
+            assetFiles.contains(path)
         } catch (e: Exception) {
             Log.e(TAG, "Error checking model file", e)
             false

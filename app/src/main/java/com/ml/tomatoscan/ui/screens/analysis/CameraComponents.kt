@@ -13,6 +13,7 @@ import android.view.Surface
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.FocusMeteringAction
+import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
@@ -137,10 +138,17 @@ fun CameraPreview(
             .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
             .build()
     }
+    var active by remember { mutableStateOf(true) }
     var showGuide by remember { mutableStateOf(false) }
     var isCameraReady by remember { mutableStateOf(false) }
     var isCapturing by remember { mutableStateOf(false) }
     var isTorchEnabled by remember { mutableStateOf(false) }
+    var lightingHint by remember { mutableStateOf<Int?>(null) }
+    val meter = remember {
+        ImageAnalysis.Builder()
+            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+            .build()
+    }
     var hasFlashUnit by remember { mutableStateOf(false) }
     var boundCamera by remember { mutableStateOf<Camera?>(null) }
     var boundCameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
@@ -156,7 +164,10 @@ fun CameraPreview(
     }
 
     DisposableEffect(lifecycleOwner) {
+        active = true
         onDispose {
+            active = false
+            meter.clearAnalyzer()
             try {
                 boundCamera?.cameraControl?.enableTorch(false)
                 boundCameraProvider?.unbindAll()
@@ -175,6 +186,7 @@ fun CameraPreview(
                 previewViewRef = previewView
                 val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
                 cameraProviderFuture.addListener({
+                    if (!active) return@addListener
                     try {
                         val cameraProvider = cameraProviderFuture.get()
                         boundCameraProvider = cameraProvider
@@ -189,24 +201,35 @@ fun CameraPreview(
                         }
                         cameraProvider.unbindAll()
                         val viewPort = previewView.viewPort
-                        val camera = if (viewPort != null) {
-                            val useCaseGroup = UseCaseGroup.Builder()
-                                .addUseCase(preview)
-                                .addUseCase(imageCapture)
-                                .setViewPort(viewPort)
-                                .build()
-                            cameraProvider.bindToLifecycle(
-                                lifecycleOwner,
-                                resolvedSelector,
-                                useCaseGroup
-                            )
-                        } else {
-                            cameraProvider.bindToLifecycle(
-                                lifecycleOwner,
-                                resolvedSelector,
-                                preview,
-                                imageCapture
-                            )
+                        val main = ContextCompat.getMainExecutor(ctx)
+                        var lastReading = 0L
+                        meter.setAnalyzer(capturePostProcessExecutor) { frame ->
+                            try {
+                                val now = android.os.SystemClock.elapsedRealtime()
+                                if (now - lastReading >= 500) {
+                                    lastReading = now
+                                    val y = frame.planes[0]
+                                    val crop = frame.cropRect
+                                    val hint = lightingAdvice(y.buffer, y.rowStride, y.pixelStride, crop)
+                                    main.execute { if (active) lightingHint = hint }
+                                }
+                            } finally {
+                                frame.close()
+                            }
+                        }
+                        fun bind(includeMeter: Boolean): Camera {
+                            val group = UseCaseGroup.Builder().addUseCase(preview).addUseCase(imageCapture)
+                            if (includeMeter) group.addUseCase(meter)
+                            viewPort?.let { group.setViewPort(it) }
+                            return cameraProvider.bindToLifecycle(lifecycleOwner, resolvedSelector, group.build())
+                        }
+                        val camera = try {
+                            bind(true)
+                        } catch (unsupported: IllegalArgumentException) {
+                            // Some cameras cannot stream three use cases simultaneously.
+                            meter.clearAnalyzer()
+                            cameraProvider.unbind(preview, imageCapture, meter)
+                            bind(false)
                         }
                         boundCamera = camera
                         hasFlashUnit = camera.cameraInfo.hasFlashUnit()
@@ -333,7 +356,7 @@ fun CameraPreview(
                     text = stringResource(when {
                         isCapturing -> R.string.capture_leaf_preparing
                         !isCameraReady -> R.string.capture_leaf_starting
-                        else -> R.string.capture_leaf_frame_hint
+                        else -> lightingHint ?: R.string.capture_leaf_frame_hint
                     }),
                     textAlign = TextAlign.Center,
                     color = Color.White,
@@ -399,11 +422,11 @@ fun CameraPreview(
                             previewHeight = pv?.height ?: 0,
                             onImageCaptured = { uri ->
                                 isCapturing = false
-                                onImageCaptured(uri)
+                                if (active) onImageCaptured(uri)
                             },
                             onError = { exc ->
                                 isCapturing = false
-                                onError(exc)
+                                if (active) onError(exc)
                             }
                         )
                     }
@@ -746,6 +769,34 @@ private fun GuideTipRow(step: String, text: String) {
 
 private const val VIEWFINDER_WIDTH_FRACTION = 0.78f
 private const val VIEWFINDER_TOP_FRACTION = 0.42f
+// Sample only the middle of the Y plane. This is a hint, never a shutter lockout.
+internal fun lightingAdvice(
+    plane: java.nio.ByteBuffer,
+    rowStride: Int,
+    pixelStride: Int,
+    crop: android.graphics.Rect
+): Int? {
+    var sum = 0
+    var count = 0
+    val dx = crop.width() / 4
+    val dy = crop.height() / 4
+    for (y in crop.top + dy until crop.bottom - dy step 8) {
+        for (x in crop.left + dx until crop.right - dx step 8) {
+            val offset = y * rowStride + x * pixelStride
+            if (offset < plane.limit()) {
+                sum += plane.get(offset).toInt() and 255
+                count++
+            }
+        }
+    }
+    if (count == 0) return null
+    return when (sum / count) {
+        in 0..40 -> R.string.capture_more_light
+        in 218..255 -> R.string.capture_less_glare
+        else -> null
+    }
+}
+
 private val capturePostProcessExecutor = Executors.newSingleThreadExecutor()
 
 private fun takePhoto(
@@ -923,8 +974,8 @@ private fun alignAndCropToViewfinder(
         )
         if (cropped !== upright) bitmaps += cropped
 
-        // Resize to max 1024x1024 square for fast, high-detail TFLite inference & crisp preview
-        val maxDim = 1024
+        // Resize to max 1600x1600 square for fast, high-detail TFLite inference & crisp preview
+        val maxDim = 1600
         val finalBitmap = if (cropped.width > maxDim || cropped.height > maxDim) {
             val scale = maxDim.toFloat() / maxOf(cropped.width, cropped.height)
             Bitmap.createScaledBitmap(

@@ -1,6 +1,11 @@
 package com.ml.tomatoscan.ui.screens
 
 import android.Manifest
+import android.graphics.Bitmap
+import androidx.activity.compose.BackHandler
+import com.ml.tomatoscan.utils.ImageQualityValidator
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.content.pm.PackageManager
 import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
@@ -25,6 +30,12 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import com.ml.tomatoscan.analysis.FittedPhoto
+import com.ml.tomatoscan.analysis.LeafTarget
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -56,19 +67,14 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import kotlinx.coroutines.delay
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -83,7 +89,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ml.tomatoscan.ui.screens.analysis.ActionButtons
 import com.ml.tomatoscan.ui.screens.analysis.AnalysisContent
 import com.ml.tomatoscan.ui.screens.analysis.CameraPreview
@@ -91,11 +96,6 @@ import com.ml.tomatoscan.ui.screens.analysis.rememberScanSpeech
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalConfiguration
 import com.ml.tomatoscan.viewmodels.TomatoScanViewModel
-
-private val UriSaver = Saver<Uri?, String>(
-    save = { it?.toString() ?: "" },
-    restore = { if (it.isNotEmpty()) Uri.parse(it) else null }
-)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -111,33 +111,9 @@ fun AnalysisScreen(
     val aiProviderStatus by viewModel.aiProviderStatus.collectAsState()
     var showCameraPreview by rememberSaveable { mutableStateOf(false) }
     var imageFromCamera by rememberSaveable { mutableStateOf(false) }
-    var preparingUri by remember { mutableStateOf<Uri?>(null) }
-
-    LaunchedEffect(preparingUri, imageUri) {
-        val uri = preparingUri ?: return@LaunchedEffect
-        if (uri != imageUri) {
-            preparingUri = null
-            return@LaunchedEffect
-        }
-        try {
-            val request = ImageRequest.Builder(context).data(uri)
-                .size(1600).scale(Scale.FIT).precision(Precision.INEXACT)
-                .memoryCachePolicy(CachePolicy.DISABLED).allowHardware(false).build()
-            val response = context.imageLoader.execute(request)
-            val bitmap = ((response as? SuccessResult)?.drawable as? BitmapDrawable)?.bitmap
-            if (bitmap != null) {
-                viewModel.analyzeImage(bitmap, uri)
-            } else {
-                Toast.makeText(context, R.string.scan_photo_open_failed, Toast.LENGTH_LONG).show()
-            }
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            Log.w("AnalysisScreen", "Unable to prepare the selected photo", error)
-            Toast.makeText(context, R.string.scan_photo_open_failed, Toast.LENGTH_LONG).show()
-        } finally {
-            if (preparingUri == uri) preparingUri = null
-        }
+    val stage by viewModel.stage.collectAsState()
+    BackHandler(enabled = showCameraPreview || imageUri != null || scanResult != null) {
+        if (showCameraPreview) showCameraPreview = false else viewModel.clearAnalysisState()
     }
 
     LaunchedEffect(showCameraPreview) {
@@ -221,7 +197,6 @@ fun AnalysisScreen(
                     IconButton(onClick = {
                         when {
                             showCameraPreview -> showCameraPreview = false
-                            imageUri != null -> viewModel.setAnalysisImageUri(null)
                             else -> viewModel.clearAnalysisState()
                         }
                     }) {
@@ -277,8 +252,8 @@ fun AnalysisScreen(
             } else {
                 val currentUri = imageUri
                 when {
-                    isLoading || preparingUri != null -> {
-                        currentUri?.let { AnalysisInProgressScreen(uri = it) }
+                    isLoading -> {
+                        currentUri?.let { AnalysisInProgressScreen(uri = it, stage = stage) }
                     }
                     scanResult != null -> {
                         currentUri?.let {
@@ -310,7 +285,7 @@ fun AnalysisScreen(
                         ImagePreview(
                             uri = currentUri,
                             fromCamera = imageFromCamera,
-                            onAnalyze = { preparingUri = currentUri },
+                            onAnalyze = { bitmap, target -> viewModel.analyzeImage(bitmap, currentUri, target) },
                             onRetake = {
                                 viewModel.setAnalysisImageUri(null)
                                 if (imageFromCamera) {
@@ -397,33 +372,85 @@ fun AnalysisScreen(
 private fun ImagePreview(
     uri: Uri,
     fromCamera: Boolean,
-    onAnalyze: () -> Unit,
+    onAnalyze: (Bitmap, LeafTarget?) -> Unit,
     onRetake: () -> Unit
 ) {
+    val context = LocalContext.current
+    var selected by remember(uri) { mutableStateOf<LeafTarget?>(null) }
+    var ready by remember(uri) { mutableStateOf<Bitmap?>(null) }
+    var hint by remember(uri) { mutableStateOf("Checking photo quality…") }
+    val failure = stringResource(R.string.scan_photo_open_failed)
+    LaunchedEffect(uri) {
+        try {
+            // Coil applies EXIF orientation to both camera and gallery images.
+            val request = ImageRequest.Builder(context).data(uri)
+                .size(1600).scale(Scale.FIT).precision(Precision.INEXACT)
+                .memoryCachePolicy(CachePolicy.DISABLED).allowHardware(false).build()
+            val response = context.imageLoader.execute(request)
+            val bitmap = ((response as? SuccessResult)?.drawable as? BitmapDrawable)?.bitmap
+            if (bitmap == null) {
+                hint = failure
+                return@LaunchedEffect
+            }
+            val quality = withContext(Dispatchers.Default) { ImageQualityValidator.validateImageQuality(bitmap) }
+            if (quality.isValid) {
+                ready = bitmap
+                hint = "Tap a leaf to choose it, or use automatic detection"
+            } else {
+                hint = quality.issues.first() + ". " + quality.suggestions.first() + "."
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Log.w("AnalysisScreen", "Unable to prepare the selected photo", error)
+            hint = failure
+        }
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
     ) {
-        AsyncImage(
-            model = uri,
-            contentDescription = "Captured Image Preview",
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Fit
-        )
+        val photo = ready
+        Box(Modifier.fillMaxSize().navigationBarsPadding().padding(top = 80.dp, bottom = 184.dp)) {
+            AsyncImage(
+                model = photo ?: uri,
+                contentDescription = "Leaf photo preview",
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Fit
+            )
+            if (photo != null) {
+                Canvas(Modifier.fillMaxSize().pointerInput(photo) {
+                    detectTapGestures { tap ->
+                        val frame = FittedPhoto(photo.width, photo.height, size.width, size.height)
+                        frame.targetAt(tap.x, tap.y)?.let { selected = it }
+                    }
+                }) {
+                    selected?.let { point ->
+                        val frame = FittedPhoto(photo.width, photo.height, size.width.toInt(), size.height.toInt())
+                        val center = Offset(frame.left + point.x * frame.width, frame.top + point.y * frame.height)
+                        drawCircle(Color.Black, 19.dp.toPx(), center, style = Stroke(5.dp.toPx()))
+                        drawCircle(Color.White, 19.dp.toPx(), center, style = Stroke(2.dp.toPx()))
+                        drawCircle(Color(0xFF89FFBC), 4.dp.toPx(), center)
+                    }
+                }
+            }
+        }
 
         // Top subtle status badge
         Surface(
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = 16.dp),
-            shape = RoundedCornerShape(50),
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .clickable(enabled = selected != null) { selected = null },
+            shape = RoundedCornerShape(20.dp),
             color = Color.Black.copy(alpha = 0.58f),
             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f))
         ) {
             Text(
-                text = if (fromCamera) "Photo Captured • Ready to Analyze" else "Photo Selected • Ready to Analyze",
+                text = if (selected == null) hint else "Leaf selected  /  Tap here to reset",
+                textAlign = TextAlign.Center,
                 color = Color.White,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
@@ -465,7 +492,8 @@ private fun ImagePreview(
                 )
             }
             Button(
-                onClick = onAnalyze,
+                enabled = ready != null,
+                onClick = { ready?.let { onAnalyze(it, selected) } },
                 shape = RoundedCornerShape(50),
                 modifier = Modifier
                     .weight(1.25f)
@@ -484,7 +512,7 @@ private fun ImagePreview(
 }
 
 @Composable
-private fun AnalysisInProgressScreen(uri: Uri) {
+private fun AnalysisInProgressScreen(uri: Uri, stage: String) {
 
     val infiniteTransition = rememberInfiniteTransition(label = "scanner")
     val scanPosition by infiniteTransition.animateFloat(
@@ -503,7 +531,7 @@ private fun AnalysisInProgressScreen(uri: Uri) {
             model = uri,
             contentDescription = "Analyzing Image",
             modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop
+            contentScale = ContentScale.Fit
         )
 
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -547,7 +575,8 @@ private fun AnalysisInProgressScreen(uri: Uri) {
             )
             Spacer(modifier = Modifier.height(24.dp))
             Text(
-                "Analyzing...",
+                stage,
+                textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.headlineSmall,
                 color = Color.White,
                 fontWeight = FontWeight.Bold

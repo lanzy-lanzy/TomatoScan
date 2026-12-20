@@ -8,10 +8,10 @@ import com.ml.tomatoscan.ai.AiProviderResult
 import com.ml.tomatoscan.ai.AiProviderRouter
 import com.ml.tomatoscan.ai.AiProviderType
 import com.ml.tomatoscan.ai.AndroidConnectivityChecker
+import com.ml.tomatoscan.config.ModelConfig
 import com.ml.tomatoscan.data.GeminiApi
 import com.ml.tomatoscan.data.ResultCache
 import com.ml.tomatoscan.ml.ClassificationResult
-import com.ml.tomatoscan.ml.DetectionResult
 import com.ml.tomatoscan.ml.DiseaseClassifier
 import com.ml.tomatoscan.ml.LeafDetector
 import com.ml.tomatoscan.models.AnalysisError
@@ -19,6 +19,7 @@ import com.ml.tomatoscan.models.DiagnosticReport
 import com.ml.tomatoscan.security.SecureCredentialManager
 import com.ml.tomatoscan.utils.ImageQualityValidator
 import com.ml.tomatoscan.utils.ModelPerformanceMonitor
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -46,7 +47,8 @@ class AnalysisPipelineImpl(
     private val diseaseClassifier: DiseaseClassifier,
     private val geminiApi: GeminiApi,
     private val resultCache: ResultCache,
-    aiProviderRouter: AiProviderRouter? = null
+    aiProviderRouter: AiProviderRouter? = null,
+    private val onStage: (String) -> Unit = {}
 ) : AnalysisPipeline {
 
     private val router: AiProviderRouter = aiProviderRouter ?: AiProviderRouter(
@@ -57,7 +59,7 @@ class AnalysisPipelineImpl(
     
     companion object {
         private const val TAG = "AnalysisPipeline"
-        private const val CONFIDENCE_THRESHOLD = 0.5f
+        private const val CONFIDENCE_THRESHOLD = ModelConfig.CONFIDENCE_THRESHOLD
     }
     
     /**
@@ -71,30 +73,15 @@ class AnalysisPipelineImpl(
      * - 1.5: Complete pipeline within 5 seconds per image
      * - 2.5: Execute TFLite inference within 2 seconds
      */
-    override suspend fun analyze(inputImage: Bitmap): AnalysisResult = withContext(Dispatchers.Default) {
+    override suspend fun analyze(inputImage: Bitmap): AnalysisResult = analyze(inputImage, null)
+
+    suspend fun analyze(inputImage: Bitmap, target: LeafTarget?): AnalysisResult = withContext(Dispatchers.Default) {
         val startTime = System.currentTimeMillis()
         
         try {
             Log.d(TAG, "Starting analysis pipeline...")
-            
-            // Check cache first for consistency
-            val cachedReport = resultCache.getCachedResult(inputImage)
-            if (cachedReport != null) {
-                Log.d(TAG, "Returning cached result for consistency")
-                val processingTime = System.currentTimeMillis() - startTime
-                // Note: We don't have detection/classification results from cache,
-                // but we have the final report which is what matters for consistency
-                // Return as a special success case with null intermediate results
-                return@withContext AnalysisResult(
-                    success = true,
-                    detectionResult = null,
-                    classificationResult = null,
-                    diagnosticReport = cachedReport,
-                    error = null,
-                    processingTimeMs = processingTime
-                )
-            }
-            
+
+            onStage("Checking photo quality")
             // Stage 0: Validate image quality
             Log.d(TAG, "Stage 0: Validating image quality...")
             val qualityReport = ImageQualityValidator.validateImageQuality(inputImage)
@@ -113,6 +100,25 @@ class AnalysisPipelineImpl(
                 )
             }
             
+            // A targeted scan may refer to another leaf in the same photo.
+            val cachedReport = if (target == null) resultCache.getCachedResult(inputImage) else null
+            if (cachedReport != null) {
+                Log.d(TAG, "Returning cached result for consistency")
+                val processingTime = System.currentTimeMillis() - startTime
+                // Note: We don't have detection/classification results from cache,
+                // but we have the final report which is what matters for consistency
+                // Return as a special success case with null intermediate results
+                return@withContext AnalysisResult(
+                    success = true,
+                    detectionResult = null,
+                    classificationResult = null,
+                    diagnosticReport = cachedReport,
+                    error = null,
+                    processingTimeMs = processingTime
+                )
+            }
+
+            onStage("Checking for a tomato leaf")
             // Stage 0.5: Automatic Gemini pre-validation when API key is configured & online
             val preValidationStartTime = System.currentTimeMillis()
             when (val preValidationResult = router.validateIsTomatoLeaf(inputImage)) {
@@ -146,13 +152,17 @@ class AnalysisPipelineImpl(
             
             // Stage 1: YOLOv11 leaf detection and cropping (single inference pass)
             Log.d(TAG, "Stage 1: Detecting and cropping leaf...")
+            onStage("Locating the leaf")
             val detectionStartTime = System.currentTimeMillis()
             
             val detections = leafDetector.detectLeaves(inputImage)
-            val detectionResult = detections.firstOrNull()
+            val detectionResult = detections.firstOrNull {
+                target == null || it.boundingBox.contains(target.x, target.y)
+            }
             val croppedLeaf = detectionResult?.croppedBitmap
             if (detectionResult == null || croppedLeaf == null) {
-                val error = AnalysisError.NoLeafDetected()
+                val error = if (target == null) AnalysisError.NoLeafDetected() else
+                    AnalysisError.NoLeafDetected("No confident leaf detection at the selected point. Tap the center of the leaf or try a closer photo.")
                 AnalysisErrorHandler.logError(error, mapOf(
                     "stage" to "leaf_detection",
                     "imageWidth" to inputImage.width,
@@ -171,13 +181,13 @@ class AnalysisPipelineImpl(
             
             // Validate that the detected object is actually a tomato leaf
             // The YOLO model is trained ONLY on tomato leaves, so low confidence means it's not a tomato leaf
-            if (detectionResult.confidence < 0.6f) {
+            if (detectionResult.confidence < ModelConfig.DETECTION_CONFIDENCE_THRESHOLD) {
                 val error = AnalysisError.NoLeafDetected()
                 AnalysisErrorHandler.logError(error, mapOf(
                     "stage" to "leaf_validation",
                     "reason" to "Not a tomato leaf - detection confidence too low",
                     "confidence" to detectionResult.confidence,
-                    "threshold" to 0.6f,
+                    "threshold" to ModelConfig.DETECTION_CONFIDENCE_THRESHOLD,
                     "imageWidth" to inputImage.width,
                     "imageHeight" to inputImage.height
                 ))
@@ -188,32 +198,20 @@ class AnalysisPipelineImpl(
                 )
             }
             
-            // Stage 2: Extract disease classification directly from on-device TFLite (YOLOv11) output
-            Log.d(TAG, "Stage 2: Extracting disease classification from on-device TFLite detection...")
+            // YOLO locates the leaf. EfficientNetV2B0 has its own independent label order.
+            onStage("Checking the leaf for disease")
             val classificationStartTime = System.currentTimeMillis()
-            
-            // ALWAYS use class probabilities from the on-device TFLite YOLO model (tomato_yolo11s_best.tflite)
-            val classificationResult = if (detectionResult.classProbabilities != null && detectionResult.classProbabilities.isNotEmpty()) {
-                Log.d(TAG, "Using on-device TFLite class probabilities for classification")
-                extractClassificationFromDetection(detectionResult)
-            } else {
-                Log.e(TAG, "TFLite YOLO detection missing class probabilities - this should not happen!")
-                throw IllegalStateException("TFLite YOLO model did not provide class probabilities")
-            }
-            
+            val classificationResult = diseaseClassifier.classify(croppedLeaf)
             val classificationTime = System.currentTimeMillis() - classificationStartTime
             Log.d(TAG, "TFLite disease classified in ${classificationTime}ms: ${classificationResult.diseaseClass.displayName}, confidence: ${classificationResult.confidence}")
             
-            // Preserve the on-device TFLite classification & confidence as the authoritative result
-            val finalClassificationResult = classificationResult
-            
             // Check if confidence is too low
-            if (finalClassificationResult.confidence < CONFIDENCE_THRESHOLD) {
-                val error = AnalysisError.LowConfidence(finalClassificationResult.confidence)
+            if (classificationResult.confidence < CONFIDENCE_THRESHOLD) {
+                val error = AnalysisError.LowConfidence(classificationResult.confidence)
                 AnalysisErrorHandler.logError(error, mapOf(
                     "stage" to "classification",
-                    "diseaseClass" to finalClassificationResult.diseaseClass.displayName,
-                    "confidence" to finalClassificationResult.confidence,
+                    "diseaseClass" to classificationResult.diseaseClass.displayName,
+                    "confidence" to classificationResult.confidence,
                     "threshold" to CONFIDENCE_THRESHOLD,
                     "classificationTime" to classificationTime
                 ))
@@ -222,15 +220,16 @@ class AnalysisPipelineImpl(
                     error = error,
                     processingTimeMs = processingTime,
                     detectionResult = detectionResult,
-                    classificationResult = finalClassificationResult
+                    classificationResult = classificationResult
                 )
             }
             
             // Stage 3: Intelligent AI report generation (Google Gemini -> Local Llama -> On-device fallback)
             Log.d(TAG, "Stage 3: Generating formal diagnostic report via AI provider router...")
+            onStage("Preparing your report")
             val reportStartTime = System.currentTimeMillis()
 
-            val diagnosticReport = when (val aiResult = router.generateDiagnosticReport(croppedLeaf, finalClassificationResult)) {
+            val diagnosticReport = when (val aiResult = router.generateDiagnosticReport(croppedLeaf, classificationResult)) {
                 is AiProviderResult.Success -> {
                     Log.d(TAG, "Diagnostic report generated by ${aiResult.provider.displayName}")
                     aiResult.data
@@ -242,24 +241,28 @@ class AnalysisPipelineImpl(
                         "stage" to "report_generation",
                         "provider" to aiResult.provider.name,
                         "category" to aiError.category.name,
-                        "diseaseClass" to finalClassificationResult.diseaseClass.displayName
+                        "diseaseClass" to classificationResult.diseaseClass.displayName
                     ))
-                    Log.w(TAG, "AI providers unavailable (${aiError.category}); using on-device YOLOv11 fallback report")
+                    Log.w(TAG, "AI providers unavailable (${aiError.category}); using on-device EfficientNetV2B0 fallback report")
                     val notice = if (aiError.category == AiErrorCategory.AUTHENTICATION) {
                         "Gemini Authentication Error: ${aiError.userMessage}"
                     } else {
                         aiError.userMessage
                     }
-                    createFallbackReport(finalClassificationResult, providerNotice = notice)
+                    createFallbackReport(classificationResult, providerNotice = notice)
                 }
-            }
-            
+            }.copy(
+                leafConfidence = detectionResult.confidence,
+                leafBounds = detectionResult.boundingBox,
+                modelConfidence = classificationResult.confidence,
+                modelLabel = classificationResult.diseaseClass.displayName
+            )
+
             val reportTime = System.currentTimeMillis() - reportStartTime
             Log.d(TAG, "Diagnostic report generated in ${reportTime}ms")
             
             // Cache the result for future consistency
-            resultCache.cacheResult(inputImage, diagnosticReport)
-            Log.d(TAG, "Result cached for consistency")
+            if (target == null) resultCache.cacheResult(inputImage, diagnosticReport)
             
             val totalProcessingTime = System.currentTimeMillis() - startTime
             Log.d(TAG, "Analysis pipeline completed in ${totalProcessingTime}ms")
@@ -276,11 +279,13 @@ class AnalysisPipelineImpl(
             
             AnalysisResult.success(
                 detectionResult = detectionResult,
-                classificationResult = finalClassificationResult,
+                classificationResult = classificationResult,
                 diagnosticReport = diagnosticReport,
                 processingTimeMs = totalProcessingTime
             )
             
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             val error = AnalysisError.UnknownError(e)
             AnalysisErrorHandler.logError(error, mapOf(
@@ -353,16 +358,7 @@ class AnalysisPipelineImpl(
                 )
             }
             
-            // Stage 3: Extract disease classification from YOLO output
-            Log.d(TAG, "Stage 2: Extracting disease classification from detection...")
-            val classificationResult = if (detectionResult?.classProbabilities != null && detectionResult.classProbabilities.isNotEmpty()) {
-                Log.d(TAG, "Using YOLO class probabilities for classification")
-                extractClassificationFromDetection(detectionResult)
-            } else {
-                Log.e(TAG, "YOLO detection missing class probabilities - this should not happen!")
-                throw IllegalStateException("YOLO model did not provide class probabilities")
-            }
-            
+            val classificationResult = diseaseClassifier.classify(croppedLeaf)
             Log.d(TAG, "Disease classified: ${classificationResult.diseaseClass.displayName}, confidence: ${classificationResult.confidence}")
             
             // Check if confidence is too low
@@ -398,6 +394,8 @@ class AnalysisPipelineImpl(
                 processingTimeMs = totalProcessingTime
             )
             
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             val error = AnalysisError.UnknownError(e)
             AnalysisErrorHandler.logError(error, mapOf(
@@ -417,75 +415,6 @@ class AnalysisPipelineImpl(
     }
     
     /**
-     * Extracts disease classification from YOLO detection result.
-     * The YOLO model outputs both detection and classification in one pass.
-     */
-    private fun extractClassificationFromDetection(detectionResult: DetectionResult): ClassificationResult {
-        val classProbabilities = detectionResult.classProbabilities ?: emptyMap()
-        
-        // Find the class with highest probability
-        var maxProb = 0f
-        var maxClassIdx = 0
-        for ((classIdx, prob) in classProbabilities) {
-            if (prob > maxProb) {
-                maxProb = prob
-                maxClassIdx = classIdx
-            }
-        }
-        
-        // Map class index to DiseaseClass
-        // YOLOv11 model (best_int8.tflite) trained on 6 disease classes
-        // Order matches the training data from PlantVillage dataset:
-        // 0: Tomato_Bacterial_spot
-        // 1: Tomato_Early_blight
-        // 2: Tomato_Late_blight
-        // 3: Tomato_Septoria_leaf_spot
-        // 4: Tomato_Tomato_mosaic_virus
-        // 5: Tomato_healthy
-        val diseaseClasses = listOf(
-            com.ml.tomatoscan.models.DiseaseClass.BACTERIAL_SPOT,       // Index 0
-            com.ml.tomatoscan.models.DiseaseClass.EARLY_BLIGHT,         // Index 1
-            com.ml.tomatoscan.models.DiseaseClass.LATE_BLIGHT,          // Index 2
-            com.ml.tomatoscan.models.DiseaseClass.SEPTORIA_LEAF_SPOT,   // Index 3
-            com.ml.tomatoscan.models.DiseaseClass.TOMATO_MOSAIC_VIRUS,  // Index 4
-            com.ml.tomatoscan.models.DiseaseClass.HEALTHY               // Index 5
-        )
-        
-        // Log all probabilities for debugging with class names
-        Log.d(TAG, "=== YOLO Class Probabilities ===")
-        for ((idx, prob) in classProbabilities.entries.sortedBy { it.key }) {
-            val className = if (idx < diseaseClasses.size) {
-                diseaseClasses[idx].displayName
-            } else {
-                "Unknown"
-            }
-            Log.d(TAG, "  Index $idx ($className): ${String.format("%.4f", prob)} (${(prob * 100).toInt()}%)")
-        }
-        
-        val diseaseClass = if (maxClassIdx < diseaseClasses.size) {
-            diseaseClasses[maxClassIdx]
-        } else {
-            com.ml.tomatoscan.models.DiseaseClass.UNCERTAIN
-        }
-        
-        Log.d(TAG, "  Winner: Index $maxClassIdx (${diseaseClass.displayName}) = ${String.format("%.4f", maxProb)} (${(maxProb * 100).toInt()}%)")
-        
-        // Convert to map with DiseaseClass keys
-        val allProbabilities = mutableMapOf<com.ml.tomatoscan.models.DiseaseClass, Float>()
-        for ((idx, prob) in classProbabilities) {
-            if (idx < diseaseClasses.size) {
-                allProbabilities[diseaseClasses[idx]] = prob
-            }
-        }
-        
-        return ClassificationResult(
-            diseaseClass = diseaseClass,
-            confidence = maxProb,
-            allProbabilities = allProbabilities
-        )
-    }
-    
-    /**
      * Creates a fallback diagnostic report based on TFLite prediction.
      * Used when Gemini API is unavailable or fails.
      * 
@@ -493,7 +422,7 @@ class AnalysisPipelineImpl(
      * Includes model training information for transparency.
      */
     private fun createFallbackReport(
-        classificationResult: com.ml.tomatoscan.ml.ClassificationResult,
+        classificationResult: ClassificationResult,
         providerNotice: String? = null
     ): DiagnosticReport {
         val diseaseName = classificationResult.diseaseClass.displayName
@@ -501,20 +430,20 @@ class AnalysisPipelineImpl(
         val guidance = com.ml.tomatoscan.data.DiseaseKnowledgeBase.forDisease(diseaseName)
 
         val noticeBlock = if (!providerNotice.isNullOrBlank()) "\n\nAI Provider Status: $providerNotice" else ""
-        val fullReport = "On-device YOLOv11 TFLite analysis identified this tomato leaf as $diseaseName " +
+        val fullReport = "On-device EfficientNetV2B0 analysis identified this tomato leaf as $diseaseName " +
                 "(${guidance.scientificName}) with $confidence confidence.\n\n" +
-                "Observed Symptoms: ${guidance.symptoms}\n\n" +
+                "Symptoms to compare: ${guidance.symptoms}\n\n" +
                 "Recommended Action: ${guidance.managementSummary}$noticeBlock"
 
         return DiagnosticReport(
             diseaseName = diseaseName,
             observedSymptoms = guidance.symptoms,
-            confidenceLevel = "On-device TFLite confidence: $confidence (${com.ml.tomatoscan.config.ModelConfig.MODEL_VERSION})",
+            confidenceLevel = "On-device TFLite confidence: $confidence (${ModelConfig.CLASSIFIER_VERSION})",
             managementRecommendation = guidance.managementSummary,
             fullReport = fullReport,
             isUncertain = classificationResult.confidence < CONFIDENCE_THRESHOLD,
             timestamp = System.currentTimeMillis(),
-            modelVersion = com.ml.tomatoscan.config.ModelConfig.MODEL_VERSION,
+            modelVersion = ModelConfig.CLASSIFIER_VERSION,
             aiProvider = AiProviderType.ON_DEVICE_TFLITE.displayName
         )
     }

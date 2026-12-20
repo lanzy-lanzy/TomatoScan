@@ -28,13 +28,13 @@ class LetterboxTransformTest {
     }
 
     @Test
-    fun oddResizeUsesActualDimensionsAndHalfPixelPadding() {
+    fun oddResizeUsesActualDimensionsAndIntegerPaddingLikeColab() {
         val transform = LetterboxTransform.create(1001, 500, 640)
         assertEquals(640, transform.scaledWidth)
         assertEquals(319, transform.scaledHeight)
-        assertEquals(160.5f, transform.offsetY, EPSILON)
+        assertEquals(160f, transform.offsetY, EPSILON)
         val box = transform.toSourceBox(
-            .2f, (160.5f + 319 * .1f) / 640, .8f, (160.5f + 319 * .9f) / 640
+            .2f, (160f + 319 * .1f) / 640, .8f, (160f + 319 * .9f) / 640
         )
         assertBox(box, .2f, .1f, .8f, .9f)
     }

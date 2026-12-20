@@ -5,10 +5,7 @@ import com.ml.tomatoscan.models.DiagnosticReport
 
 /**
  * Interface for caching diagnostic results to ensure consistency.
- * Uses perceptual image hashing to identify similar images and return cached results.
- *
- * This ensures that identical or very similar images receive the same diagnostic report,
- * maintaining consistency across multiple analyses.
+ * Match the decoded pixels and model versions before reusing a report.
  */
 interface ResultCache {
     /**
@@ -21,7 +18,6 @@ interface ResultCache {
 
     /**
      * Caches a diagnostic report for the given image.
-     * Uses perceptual hashing to generate a fingerprint of the image.
      *
      * @param bitmap The input image to cache
      * @param report The diagnostic report to associate with this image

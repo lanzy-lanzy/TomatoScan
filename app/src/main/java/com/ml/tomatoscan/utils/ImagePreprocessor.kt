@@ -2,6 +2,8 @@ package com.ml.tomatoscan.utils
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
@@ -47,19 +49,26 @@ class ImagePreprocessor {
                 .let { normalizeBrightnessAndContrast(it) }
         }
         
-        /**
-         * Preprocesses image for TFLite classification (224x224)
-         * @param bitmap Cropped leaf image
-         * @return Preprocessed 224x224 bitmap
-         */
-        @RequiresApi(Build.VERSION_CODES.O)
+        /** Fit the leaf inside the classifier input without stretching or changing its colors. */
         fun preprocessForClassification(bitmap: Bitmap): Bitmap {
-            return bitmap
-                .let { convertToSoftwareBitmap(it) }
-                .let { resizeToSquare(it, ModelConfig.TFLITE_INPUT_SIZE) }
-                .let { normalizeBrightnessAndContrast(it) }
+            val source = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                convertToSoftwareBitmap(bitmap)
+            } else bitmap
+            val size = ModelConfig.TFLITE_INPUT_SIZE
+            val longest = max(source.width, source.height)
+            val width = (source.width * size / longest).coerceAtLeast(1)
+            val height = (source.height * size / longest).coerceAtLeast(1)
+            val left = (size - width) / 2
+            val top = (size - height) / 2
+            val bounds = Rect(left, top, left + width, top + height)
+            val result = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            Canvas(result).apply {
+                drawColor(Color.BLACK)
+                drawBitmap(source, null, bounds, Paint(Paint.FILTER_BITMAP_FLAG))
+            }
+            return result
         }
-        
+
         /**
          * Preprocesses image for consistent analysis results (legacy method)
          */

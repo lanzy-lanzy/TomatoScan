@@ -7,4 +7,6 @@
     <string name="capture_leaf_tip_lighting">Use even daylight. Move out of harsh glare or deep shadow.</string>
     <string name="capture_leaf_tip_focus">Tap a spot on the leaf to focus, hold steady, and review the photo before scanning.</string>
     <string name="scan_photo_open_failed">Could not open this photo. Choose another image or retake the photo.</string>
+    <string name="capture_more_light">Too dark. Move into brighter, even light.</string>
+    <string name="capture_less_glare">Too bright. Shade the leaf to reduce glare.</string>
 </resources>

@@ -474,21 +474,7 @@ fun StatsSection(scanHistory: List<ScanResult>) {
     } else {
         "—"
     }
-    val averageQuality = if (scanHistory.isNotEmpty()) {
-        val qualityScore = scanHistory.map {
-            when (it.quality) {
-                "Excellent" -> 4
-                "Good" -> 3
-                "Fair" -> 2
-                "Poor" -> 1
-                else -> 0
-            }
-        }.sum()
-        val avg = qualityScore.toFloat() / totalScans
-        "%.1f".format(avg)
-    } else {
-        "—"
-    }
+    val flagged = scanHistory.count { it.outcome == "Flagged" }
 
     Column {
         Text(
@@ -510,8 +496,8 @@ fun StatsSection(scanHistory: List<ScanResult>) {
                 modifier = Modifier.weight(1f)
             )
             StatCard(
-                title = "Avg Score",
-                value = if (averageQuality == "—") "—" else "$averageQuality/4",
+                title = "Flagged",
+                value = flagged.toString(),
                 icon = Icons.Default.Star,
                 accentColor = BotanicalEmerald,
                 modifier = Modifier.weight(1f)

@@ -10,7 +10,7 @@ import android.os.Build
  */
 enum class AiProviderType(val displayName: String) {
     GEMINI("Google Gemini"),
-    ON_DEVICE_TFLITE("On-Device YOLOv11 TFLite"),
+    ON_DEVICE_TFLITE("On-Device EfficientNetV2B0 TFLite"),
     NONE("Gemini Auth Error")
 }
 

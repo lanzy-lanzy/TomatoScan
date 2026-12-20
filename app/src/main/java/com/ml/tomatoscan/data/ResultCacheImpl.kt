@@ -3,48 +3,41 @@ package com.ml.tomatoscan.data
 import android.graphics.Bitmap
 import android.util.Log
 import com.ml.tomatoscan.config.CacheConfig
+import com.ml.tomatoscan.config.ModelConfig
 import com.ml.tomatoscan.data.database.dao.ResultCacheDao
 import com.ml.tomatoscan.data.database.entities.ResultCacheEntity
 import com.ml.tomatoscan.models.DiagnosticReport
-import com.ml.tomatoscan.utils.PerceptualHash
+import java.nio.ByteBuffer
+import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 
-/**
- * Implementation of ResultCache interface.
- * Manages caching of diagnostic results using perceptual image hashing
- * to ensure consistent results for similar images.
- *
- * Features:
- * - Perceptual hashing for image similarity detection
- * - TTL-based cache expiration (7 days default)
- * - LRU eviction when cache exceeds max size (100 entries)
- * - Automatic cleanup of expired entries
- *
- * @property resultCacheDao DAO for database operations
- */
+/** Only reuse a report for identical decoded pixels and the same model pair. */
 class ResultCacheImpl(
     private val resultCacheDao: ResultCacheDao
 ) : ResultCache {
     
     companion object {
         private const val TAG = "ResultCacheImpl"
+        private const val MODEL_PREFIX = "${ModelConfig.MODEL_VERSION}/${ModelConfig.CLASSIFIER_VERSION}/"
     }
     
-    /**
-     * Retrieves a cached diagnostic report for the given image.
-     * Uses perceptual hashing to find similar images in the cache.
-     *
-     * Algorithm:
-     * 1. Generate perceptual hash for input image
-     * 2. Check for exact hash match in cache
-     * 3. If no exact match, check all cached hashes for similarity
-     * 4. Return cached result if similarity exceeds threshold
-     *
-     * @param bitmap The input image to check for cached results
-     * @return Cached DiagnosticReport if found and not expired, null otherwise
-     */
+    private fun imageKey(bitmap: Bitmap): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val row = IntArray(bitmap.width)
+        val bytes = ByteBuffer.allocate(row.size * Int.SIZE_BYTES)
+        val pixels = bytes.asIntBuffer()
+        for (y in 0 until bitmap.height) {
+            bitmap.getPixels(row, 0, bitmap.width, 0, y, bitmap.width, 1)
+            pixels.rewind()
+            pixels.put(row)
+            digest.update(bytes.array())
+        }
+        return "$MODEL_PREFIX${bitmap.width}x${bitmap.height}/" +
+            android.util.Base64.encodeToString(digest.digest(), android.util.Base64.NO_WRAP)
+    }
+
     override suspend fun getCachedResult(bitmap: Bitmap): DiagnosticReport? {
         if (!CacheConfig.ENABLE_CACHING) {
             return null
@@ -52,18 +45,10 @@ class ResultCacheImpl(
         
         return withContext(Dispatchers.IO) {
             try {
-                // Generate perceptual hash for the input image
-                val imageHash = PerceptualHash.generateHash(bitmap)
+                val imageHash = imageKey(bitmap)
                 val currentTime = System.currentTimeMillis()
                 
-                // First, try exact hash match
-                var cacheEntity = resultCacheDao.getCachedResult(imageHash, currentTime)
-                
-                // If no exact match, check for similar hashes
-                if (cacheEntity == null) {
-                    cacheEntity = findSimilarCachedResult(imageHash, currentTime)
-                }
-                
+                val cacheEntity = resultCacheDao.getCachedResult(imageHash, currentTime)
                 if (cacheEntity != null) {
                     // Update access information for LRU tracking
                     resultCacheDao.updateAccessInfo(
@@ -99,8 +84,7 @@ class ResultCacheImpl(
         
         withContext(Dispatchers.IO) {
             try {
-                // Generate perceptual hash for the image
-                val imageHash = PerceptualHash.generateHash(bitmap)
+                val imageHash = imageKey(bitmap)
                 val currentTime = System.currentTimeMillis()
                 val expiresAt = currentTime + TimeUnit.DAYS.toMillis(CacheConfig.CACHE_TTL_DAYS.toLong())
                 
@@ -144,45 +128,6 @@ class ResultCacheImpl(
             } catch (e: Exception) {
                 Log.e(TAG, "Error clearing old cache", e)
             }
-        }
-    }
-    
-    /**
-     * Finds a cached result with a similar perceptual hash.
-     * Checks all valid cache entries for similarity above threshold.
-     *
-     * @param targetHash The hash to compare against
-     * @param currentTime Current timestamp for filtering expired entries
-     * @return Cache entity if similar hash found, null otherwise
-     */
-    private suspend fun findSimilarCachedResult(
-        targetHash: String,
-        currentTime: Long
-    ): ResultCacheEntity? {
-        return try {
-            // Get all valid cache entries
-            val allCaches = resultCacheDao.getAllValidCaches(currentTime)
-            
-            // Find the most similar hash above threshold
-            var bestMatch: ResultCacheEntity? = null
-            var bestSimilarity = 0.0f
-            
-            for (cache in allCaches) {
-                val similarity = PerceptualHash.calculateSimilarity(targetHash, cache.imageHash)
-                if (similarity >= CacheConfig.HASH_SIMILARITY_THRESHOLD && similarity > bestSimilarity) {
-                    bestMatch = cache
-                    bestSimilarity = similarity
-                }
-            }
-            
-            if (bestMatch != null) {
-                Log.d(TAG, "Found similar cached result with similarity: $bestSimilarity")
-            }
-            
-            bestMatch
-        } catch (e: Exception) {
-            Log.e(TAG, "Error finding similar cached result", e)
-            null
         }
     }
 }

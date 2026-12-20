@@ -1,0 +1,83 @@
+{
+  "detector_sha256": "c7adbfd191c22e8895f9c46768d95991226b458cfa903c65d0fd4eb169397d0f",
+  "total": {
+    "photos": 865,
+    "detected": 822,
+    "classifier_correct": 862,
+    "accepted": 821,
+    "paired_correct": 818
+  },
+  "classes": {
+    "bacterial_spot": {
+      "photos": 100,
+      "detected": 100,
+      "classifier_correct": 100,
+      "accepted": 100,
+      "paired_correct": 100
+    },
+    "early_blight": {
+      "photos": 85,
+      "detected": 83,
+      "classifier_correct": 84,
+      "accepted": 83,
+      "paired_correct": 83
+    },
+    "healthy": {
+      "photos": 100,
+      "detected": 98,
+      "classifier_correct": 100,
+      "accepted": 98,
+      "paired_correct": 98
+    },
+    "late_blight": {
+      "photos": 100,
+      "detected": 86,
+      "classifier_correct": 99,
+      "accepted": 86,
+      "paired_correct": 85
+    },
+    "leaf_mold": {
+      "photos": 74,
+      "detected": 72,
+      "classifier_correct": 74,
+      "accepted": 72,
+      "paired_correct": 72
+    },
+    "septoria_leaf_spot": {
+      "photos": 100,
+      "detected": 93,
+      "classifier_correct": 100,
+      "accepted": 93,
+      "paired_correct": 93
+    },
+    "spider_mites_two_spotted_spider_mite": {
+      "photos": 100,
+      "detected": 96,
+      "classifier_correct": 100,
+      "accepted": 96,
+      "paired_correct": 95
+    },
+    "target_spot": {
+      "photos": 100,
+      "detected": 97,
+      "classifier_correct": 100,
+      "accepted": 96,
+      "paired_correct": 96
+    },
+    "tomato_mosaic_virus": {
+      "photos": 6,
+      "detected": 5,
+      "classifier_correct": 6,
+      "accepted": 5,
+      "paired_correct": 5
+    },
+    "tomato_yellow_leaf_curl_virus": {
+      "photos": 100,
+      "detected": 92,
+      "classifier_correct": 99,
+      "accepted": 92,
+      "paired_correct": 91
+    }
+  },
+  "classifier_sha256": "465bfb7192f8ccdfbff23c60e3e6608bbc28d9dcb3c5ba7914d8bea6e53639f7"
+}

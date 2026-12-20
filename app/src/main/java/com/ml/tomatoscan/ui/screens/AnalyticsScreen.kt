@@ -48,7 +48,6 @@ import com.ml.tomatoscan.models.ScanResult
 import com.ml.tomatoscan.ui.theme.StatusHealthy
 import com.ml.tomatoscan.ui.theme.StatusMild
 import com.ml.tomatoscan.ui.theme.StatusModerate
-import com.ml.tomatoscan.ui.theme.StatusSevere
 import com.ml.tomatoscan.viewmodels.TomatoScanViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -84,7 +83,7 @@ fun AnalyticsScreen(
                     color = Color.White
                 )
                 Text(
-                    text = "Severity distribution & crop health metrics",
+                    text = "Results from saved leaf scans",
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.White.copy(alpha = 0.82f)
                 )
@@ -140,7 +139,7 @@ fun AnalyticsScreen(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "Scan tomato leaves to visualize severity trends and crop health.",
+                            text = "Scan a tomato leaf to see your results here.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -165,12 +164,11 @@ fun AnalyticsScreen(
 @Composable
 fun AnalyticsSummary(scanHistory: List<ScanResult>) {
     val totalScans = scanHistory.size
-    val severityCounts = scanHistory.groupingBy { it.severity }.eachCount()
+    val outcomeCounts = scanHistory.groupingBy { it.outcome }.eachCount()
 
-    val healthyCount = severityCounts["Healthy"] ?: 0
-    val mildCount = severityCounts["Mild"] ?: 0
-    val moderateCount = severityCounts["Moderate"] ?: 0
-    val severeCount = severityCounts["Severe"] ?: 0
+    val healthyCount = outcomeCounts["Healthy"] ?: 0
+    val flaggedCount = outcomeCounts["Flagged"] ?: 0
+    val unclearCount = outcomeCounts["Unclear"] ?: 0
 
     Column {
         Text(
@@ -192,9 +190,8 @@ fun AnalyticsSummary(scanHistory: List<ScanResult>) {
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            SummaryCard("Mild", mildCount.toString(), Modifier.weight(1f), StatusMild)
-            SummaryCard("Moderate", moderateCount.toString(), Modifier.weight(1f), StatusModerate)
-            SummaryCard("Severe", severeCount.toString(), Modifier.weight(1f), StatusSevere)
+            SummaryCard("Possible disease or pest", flaggedCount.toString(), Modifier.weight(1f), StatusModerate)
+            SummaryCard("Unclear", unclearCount.toString(), Modifier.weight(1f), StatusMild)
         }
     }
 }
@@ -243,17 +240,16 @@ fun SummaryCard(
 
 @Composable
 fun AnalyticsChart(scanHistory: List<ScanResult>) {
-    val severityCounts = scanHistory.groupingBy { it.severity }.eachCount()
-    val labels = listOf("Healthy", "Mild", "Moderate", "Severe")
+    val outcomeCounts = scanHistory.groupingBy { it.outcome }.eachCount()
+    val labels = listOf("Healthy", "Flagged", "Unclear")
     val entries = labels.mapIndexed { index, label ->
-        BarEntry(index.toFloat(), (severityCounts[label] ?: 0).toFloat())
+        BarEntry(index.toFloat(), (outcomeCounts[label] ?: 0).toFloat())
     }
 
     val chartColors = listOf(
         StatusHealthy.toArgb(),
-        StatusMild.toArgb(),
         StatusModerate.toArgb(),
-        StatusSevere.toArgb()
+        StatusMild.toArgb()
     )
 
     val onSurfaceColor = MaterialTheme.colorScheme.onSurface.toArgb()
@@ -267,7 +263,7 @@ fun AnalyticsChart(scanHistory: List<ScanResult>) {
     ) {
         Column(modifier = Modifier.padding(18.dp)) {
             Text(
-                text = "Severity Distribution",
+                text = "Scan outcomes",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -303,7 +299,7 @@ fun AnalyticsChart(scanHistory: List<ScanResult>) {
                         .fillMaxWidth()
                         .height(280.dp),
                     update = { chart ->
-                        val dataSet = BarDataSet(entries, "Severity")
+                        val dataSet = BarDataSet(entries, "Scans")
                         dataSet.colors = chartColors
                         dataSet.valueTextColor = onSurfaceColor
                         dataSet.valueTextSize = 12f

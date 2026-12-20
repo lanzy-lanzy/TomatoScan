@@ -8,9 +8,15 @@
 
 ## Overview
 
-**TomatoScan** is an offline-capable Kotlin Android application built with **Jetpack Compose** for detecting and classifying tomato leaf diseases directly from a smartphone camera or image gallery. It pairs a single-pass on-device **YOLOv11 TensorFlow Lite** model (`best_float32.tflite`) with optional **Google Gemini AI** (`gemini-2.5-pro`) validation and structured diagnostic report generation, backed by local **Room SQLite** persistence and perceptual-hash result caching.
+**TomatoScan** is an offline-capable Kotlin Android application built with **Jetpack Compose** for detecting and classifying tomato leaf diseases directly from a smartphone camera or image gallery. It pairs on-device **YOLO11s leaf detection and EfficientNetV2B0 classification** with optional **Google Gemini AI** (`gemini-2.5-pro`) validation and structured diagnostic report generation, backed by local **Room SQLite** persistence and model-versioned exact-image result caching.
 
 ---
+
+## Scanning a leaf
+
+Use the camera or gallery, check the preview and tap a leaf to choose it when several are visible. Leave the photo unmarked for automatic selection. Check the outlined region before acting on the result. If the app cannot find the leaf, move closer, use diffuse daylight and keep the leaf in focus. Scores describe model confidence, not the amount of tissue affected.
+
+See the [full run evaluation](docs/full-20261219-224050/README.md) for detection, classification and combined results, including missed leaves. The [training notebook](TomatoScan_YOLO11s_EfficientNetV2B0_Colab.ipynb) groups augmented classifier images by source for future splits.
 
 ## Problem Statement
 
@@ -20,9 +26,9 @@ Smallholder farmers and home growers often struggle to identify foliar tomato di
 
 ## Objectives
 
-1. Provide fast, offline-first tomato leaf detection and 6-class disease classification on Android devices (API 24+).
+1. Provide fast, offline-first tomato leaf detection and 10-class leaf classification on Android devices (API 24+).
 2. Enrich on-device ML predictions with human-readable symptoms and management recommendations via optional Gemini AI integration, with automatic offline fallback.
-3. Guarantee consistent results on repeated scans using perceptual image hashing and local TTL/LRU caching.
+3. Guarantee consistent results on repeated scans using decoded pixel equality and local TTL/LRU caching.
 4. Track crop health over time through local scan history, visual analytics, and SQLite database export.
 5. Support local accessibility through **English**, **Filipino (Tagalog)**, and **Cebuano** localization plus `TextToSpeech` audio readout.
 
@@ -42,15 +48,13 @@ For a complete technical evaluation of TomatoScan's architecture, development pr
 
 ## Features
 
-- **On-Device YOLOv11 Detection & 6-Class Classification**: Detects tomato leaves, applies Non-Maximum Suppression (`IoU = 0.45`), crops the leaf region, and classifies across 6 conditions in a single TFLite inference pass:
-  - `0`: **Bacterial Spot** (*Xanthomonas*)
-  - `1`: **Early Blight** (*Alternaria solani*)
-  - `2`: **Late Blight** (*Phytophthora infestans*)
-  - `3`: **Septoria Leaf Spot** (*Septoria lycopersici*)
-  - `4`: **Tomato Mosaic Virus** (TMV)
-  - `5`: **Healthy**
-- **Simplified Gemini AI + On-Device TFLite Offline Fallback**: Automatically enables **Google Gemini (`gemini-2.5-pro`)** when a valid, non-empty API key is saved in **Settings** (encrypted at rest via **Android Keystore AES-256-GCM** — no redundant "Enable Gemini" toggle and no API keys embedded in compiled APKs). Automatically falls back to on-device **YOLOv11s TFLite (`tomato_yolo11s_best.tflite`) + `DiseaseKnowledgeBase`** when offline or transiently unreachable, and auto-recovers to Gemini when connectivity returns. Auth/security errors are surfaced transparently and never masked as connectivity failures.
-- **Image Quality Gate & Perceptual-Hash Caching**: Rejects blurry, dark, or low-resolution images before inference (`ImageQualityValidator`) and caches reports in Room (`result_cache`) using 8×8 DCT perceptual hashing (`PerceptualHash`).
+- **On-device detection and classification** use two Float32 TFLite models in `app/src/main/assets/`.
+  - `tomatoscan_yolo11s_leaf_float32.tflite` detects leaves at 640×640. The detector uses a 60% threshold and adds 10% padding. Tap the leaf on the preview to select the highest-scoring box containing that point. Automatic scans use the highest-scoring box in the photo.
+  - `tomatoscan_efficientnetv2b0_float32.tflite` classifies the crop at 320×320. Preserve aspect ratio, center with black padding, and pass RGB values in [0, 255]. EfficientNetV2B0 handles scaling internally.
+  - The [exported label order](app/src/androidTest/assets/classifier_labels.txt) covers bacterial spot, early blight, healthy, late blight, leaf mold, Septoria leaf spot, two-spotted spider mites, target spot, tomato mosaic virus, and tomato yellow leaf curl virus.
+  - The classifier returns ten scores. Scores below 40% prompt a retake. End-to-end performance on phone photos also depends on leaf detection and cropping.
+- **Simplified Gemini AI + On-Device TFLite Offline Fallback**: Automatically enables **Google Gemini (`gemini-2.5-pro`)** when a valid, non-empty API key is saved in **Settings** (encrypted at rest via **Android Keystore AES-256-GCM** — no redundant "Enable Gemini" toggle and no API keys embedded in compiled APKs). Automatically falls back to on-device **EfficientNetV2B0 TFLite + `DiseaseKnowledgeBase`** when offline or transiently unreachable, and auto-recovers to Gemini when connectivity returns. Auth/security errors are surfaced transparently and never masked as connectivity failures.
+- **Image Quality Gate & Exact-Image Caching**: Checks exposure, resolution, contrast and sharpness before inference (`ImageQualityValidator`) and caches reports in Room (`result_cache`) using SHA-256 of the upright pixels and both model versions. Targeted scans bypass this cache.
 - **Jetpack Compose UI**: Edge-to-edge Material 3 design with a custom floating `LiquidGlassBottomBar`, CameraX live capture, Gallery picker, Dashboard with Disease Field Guide, Scan History, Analytics charts (`MPAndroidChart`), and Settings.
 - **Localization, Theming & Accessibility**: English, Filipino (`values-tl`), and Cebuano (`values-ceb`) strings; System/Light/Dark themes; and `TextToSpeech` readout on scan completion.
 - **Database Export**: Exports the local `tomato_scan_database` SQLite file directly to the device's `Downloads` folder via `MediaStore`.
@@ -64,7 +68,7 @@ For a complete technical evaluation of TomatoScan's architecture, development pr
 | **Language & Build** | Kotlin `2.0.21`, Android Gradle Plugin `8.13.0`, Gradle `8.13` (JDK 17), JVM Target `11` |
 | **UI & Navigation** | Jetpack Compose (BOM `2025.06.00`), Material 3 & Material Icons Extended, Navigation Compose `2.7.7` |
 | **Architecture & Concurrency** | Layered MVVM, `AndroidViewModel`, `StateFlow`, Kotlin Coroutines `1.7.3` |
-| **On-Device ML** | TensorFlow Lite `2.14.0`, TensorFlow Lite Support `0.4.4` (CPU 4-thread execution), YOLOv11 (`best_float32.tflite`, 640×640 float32) |
+| **On-Device ML** | LiteRT `1.0.1`, TensorFlow Lite Support `0.4.4` (CPU 4-thread execution), YOLO11s and EfficientNetV2B0 |
 | **Cloud Generative AI** | Google Generative AI Android SDK (`com.google.ai.client.generativeai:generativeai:0.3.0`, `gemini-2.5-pro`) |
 | **Camera, Media & Charts** | CameraX `1.3.4`, Coil Compose `2.6.0`, Android `TextToSpeech`, MPAndroidChart `v3.1.0` |
 | **Local Persistence** | Room `2.6.1` (SQLite v3 with explicit migrations), `SharedPreferences`, Internal File Storage |
@@ -80,8 +84,8 @@ TomatoScan follows a single-module **Layered MVVM + Repository & Pipeline** arch
 flowchart TB
     UI["Jetpack Compose UI\n(Dashboard • Analysis • History • Analytics • Settings)"]
     VM["ViewModels (StateFlow)\nTomatoScanViewModel • UserViewModel"]
-    Pipe["AnalysisPipelineImpl\nQuality Gate -> Cache -> YOLO -> Optional Gemini"]
-    YOLO["YoloLeafDetector\n(best_float32.tflite, 640x640)"]
+    Pipe["AnalysisPipelineImpl\nQuality Gate -> Cache -> YOLO -> EfficientNetV2B0 -> Optional Gemini"]
+    YOLO["YoloLeafDetector\n(YOLO11s, 640x640)"]
     Gem["GeminiApi\n(gemini-2.5-pro, optional)"]
     Repo["HistoryRepository & ResultCacheImpl"]
     Room[("Room SQLite DB v3\nanalysis_results • result_cache")]
@@ -90,6 +94,7 @@ flowchart TB
     VM --> Pipe
     VM --> Repo
     Pipe --> YOLO
+    YOLO --> Classifier["TFLiteDiseaseClassifier (EfficientNetV2B0, 320x320)"]
     Pipe -. "Online & API key set" .-> Gem
     Pipe --> Repo
     Repo --> Room
@@ -113,7 +118,7 @@ TomatoScan/
 │   └── src/
 │       ├── main/
 │       │   ├── AndroidManifest.xml          # Permissions, MainActivity, FileProvider
-│       │   ├── assets/best_float32.tflite   # On-device YOLOv11 6-class model (640x640)
+│       │   ├── assets/                      # YOLO11s detector and EfficientNetV2B0 classifier
 │       │   ├── java/com/ml/tomatoscan/
 │       │   │   ├── analysis/                # AnalysisPipeline, AnalysisPipelineImpl, ErrorHandler
 │       │   │   ├── config/                  # ModelConfig, GeminiConfig, CacheConfig
@@ -185,7 +190,7 @@ See [docs/development/build-instructions.md](docs/development/build-instructions
 
 ## Data Management
 
-- **Room SQLite (`TomatoScanDatabase`, v3)**: Persists `analysis_results` (scan history, compressed JPEG blobs, serialized `DiagnosticReport`) and `result_cache` (perceptual-hash cache with 7-day TTL and 100-entry LRU eviction) with explicit `MIGRATION_1_2` and `MIGRATION_2_3`.
+- **Room SQLite (`TomatoScanDatabase`, v3)**: Persists `analysis_results` (scan history, compressed JPEG blobs, serialized `DiagnosticReport`) and `result_cache` (model-versioned exact-image cache with 7-day TTL and 100-entry LRU eviction) with explicit `MIGRATION_1_2` and `MIGRATION_2_3`.
 - **Internal Storage (`ImageStorageHelper`)**: Stores JPEG copies under `filesDir/analysis_images/` for consistent Coil thumbnail loading.
 - **Preferences (`SharedPreferences`)**: Persists user name, theme mode, locale, and Gemini pre-validation toggle under `user_prefs`.
 
@@ -198,7 +203,7 @@ See [docs/database/data-storage-design.md](docs/database/data-storage-design.md)
 TomatoScan uses `AiProviderRouter` to manage diagnostic report generation across online and offline modes:
 
 1. **Primary — Google Gemini (`gemini-2.5-pro`)**: Automatically enabled when a user-configured API key is stored in `SecureCredentialManager` and internet connectivity is available. Uses deterministic sampling (`temperature = 0.0`, `topK = 1`, `topP = 0.1`), explicit 25-second timeouts, and bounded exponential-backoff retries on transient errors only.
-2. **Offline Fallback — On-Device YOLOv11s TFLite + `DiseaseKnowledgeBase`**: When offline, unconfigured, or when Gemini encounters a transient connectivity/timeout/5xx error, TomatoScan uses its bundled on-device **YOLOv11s TFLite** model (`tomato_yolo11s_best.tflite`) and `DiseaseKnowledgeBase` directly with zero extra model downloads or local LLM server overhead. Connectivity restoration automatically recovers back to Gemini. Authentication/security errors from Gemini are surfaced explicitly rather than disguised as offline failures.
+2. **Offline Fallback — On-Device EfficientNetV2B0 TFLite + `DiseaseKnowledgeBase`**: When offline, unconfigured, or when Gemini encounters a transient connectivity/timeout/5xx error, TomatoScan uses its bundled on-device **EfficientNetV2B0 TFLite** model (`tomatoscan_efficientnetv2b0_float32.tflite`) and `DiseaseKnowledgeBase` directly with zero extra model downloads or local LLM server overhead. Connectivity restoration automatically recovers back to Gemini. Authentication/security errors from Gemini are surfaced explicitly rather than disguised as offline failures.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) and [docs/api/api-integration.md](docs/api/api-integration.md) for full routing and sequence details.
 
@@ -232,7 +237,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md#d-security-architecture--trust-boundaries)
 2. **Double Inference Overhead**: Diagnosed and eliminated a duplicate `detectLeaves()` call in `AnalysisPipelineImpl`, halving on-device YOLOv11 inference time per scan.
 3. **High-Resolution CameraX Memory Pressure**: Mitigated OOM risks by resizing images before compression/storage and releasing intermediate bitmaps and TFLite interpreters (`ViewModel.onCleared()`).
 4. **History Thumbnail Image Mixing**: Prevented Coil cache collisions across scan history cards using deterministic per-scan `memoryCacheKey` / `diskCacheKey` values and a custom `DatabaseImageFetcher`.
-5. **Non-Deterministic Repeated Diagnoses**: Addressed LLM phrasing variance using deterministic Gemini sampling combined with 8×8 DCT perceptual-hash caching in Room.
+5. **Non-Deterministic Repeated Diagnoses**: Addressed LLM phrasing variance using deterministic Gemini sampling combined with model-versioned exact-image caching in Room.
 
 ---
 
@@ -240,7 +245,6 @@ See [ARCHITECTURE.md](ARCHITECTURE.md#d-security-architecture--trust-boundaries)
 
 - **Single-Module & Manual DI**: Uses manual `ViewModelProvider.Factory` wiring rather than Hilt/Dagger.
 - **Legacy Prototype Files**: Contains unused early screens (`ui/auth/`, `Profile.kt`, `UploadImage.kt`, `CaptureImageScreen.kt`) and deprecated stubs (`TFLiteDiseaseClassifier.kt`, `FirebaseData.kt`, `AnalysisCache.kt`) retained for compatibility.
-- **Duplicate Model Asset**: `app/src/main/assets/models/best_float32v1.tflite` (~10.6 MB) duplicates `assets/best_float32.tflite`, increasing APK size.
 - **Limited Automated Coverage**: No ViewModel or Compose UI unit tests yet; `connectedDebugAndroidTest` requires a connected device/emulator.
 - **Legacy Gemini SDK**: Uses `com.google.ai.client.generativeai:generativeai:0.3.0`; `GeminiConfig` retry/timeout constants are not yet wired into explicit coroutine retry wrappers.
 

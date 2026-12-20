@@ -9,7 +9,7 @@ import coil.ImageLoader
 import com.ml.tomatoscan.ai.AiProviderRouter
 import com.ml.tomatoscan.ai.AiProviderStatus
 import com.ml.tomatoscan.ai.AndroidConnectivityChecker
-import com.ml.tomatoscan.analysis.AnalysisPipeline
+import com.ml.tomatoscan.analysis.LeafTarget
 import com.ml.tomatoscan.analysis.AnalysisPipelineImpl
 import com.ml.tomatoscan.data.GeminiApi
 import com.ml.tomatoscan.data.HistoryRepository
@@ -26,6 +26,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import java.util.Date
@@ -89,14 +94,19 @@ class TomatoScanViewModel(application: Application) : AndroidViewModel(applicati
         ResultCacheImpl(database.resultCacheDao())
     }
     
-    private val analysisPipeline: AnalysisPipeline by lazy {
+    private var scanJob: Job? = null
+    private val _stage = MutableStateFlow("Preparing photo")
+    val stage: StateFlow<String> = _stage
+
+    private val analysisPipeline by lazy {
         AnalysisPipelineImpl(
             context = application,
             leafDetector = leafDetector,
             diseaseClassifier = diseaseClassifier,
             geminiApi = geminiApi,
             resultCache = resultCache,
-            aiProviderRouter = aiProviderRouter
+            aiProviderRouter = aiProviderRouter,
+            onStage = { _stage.value = it }
         )
     }
 
@@ -139,6 +149,7 @@ class TomatoScanViewModel(application: Application) : AndroidViewModel(applicati
 
 
     fun setAnalysisImageUri(uri: Uri?) {
+        clearAnalysisState()
         _analysisImageUri.value = uri
     }
 
@@ -146,8 +157,11 @@ class TomatoScanViewModel(application: Application) : AndroidViewModel(applicati
         _directCameraMode.value = enabled
     }
 
-    fun analyzeImage(bitmap: Bitmap, imageUri: Uri) {
-        viewModelScope.launch {
+    fun analyzeImage(bitmap: Bitmap, imageUri: Uri, target: LeafTarget? = null) {
+        if (_isLoading.value) return
+        _analysisImageUri.value = imageUri
+        _stage.value = "Preparing photo"
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
             _isLoading.value = true
             _errorMessage.value = null // Clear previous errors
             
@@ -155,32 +169,18 @@ class TomatoScanViewModel(application: Application) : AndroidViewModel(applicati
                 android.util.Log.d("TomatoScanViewModel", "Starting tomato leaf disease analysis with pipeline...")
                 
                 // Execute the analysis pipeline
-                val pipelineResult = analysisPipeline.analyze(bitmap)
+                val pipelineResult = withContext(Dispatchers.Default) { analysisPipeline.analyze(bitmap, target) }
                 
                 if (pipelineResult.success && pipelineResult.diagnosticReport != null) {
                     // Map AnalysisResult to ScanResult
                     val diagnosticReport = pipelineResult.diagnosticReport
                     val classificationResult = pipelineResult.classificationResult
-                    val resolvedConfidence = classificationResult?.confidence
-                        ?: Regex("(\\d+(?:\\.\\d+)?)\\s*%")
-                            .find(diagnosticReport.confidenceLevel)
-                            ?.groupValues
-                            ?.getOrNull(1)
-                            ?.toFloatOrNull()
-                            ?.div(100f)
-                            ?.coerceIn(0f, 1f)
-                        ?: 0f
-                    
-                    // Convert to legacy quality format for UI compatibility
-                    val quality = when {
-                        diagnosticReport.isUncertain -> "Uncertain"
-                        diagnosticReport.diseaseName.equals("Healthy", ignoreCase = true) -> "Excellent"
-                        resolvedConfidence >= 0.9f -> "Excellent"
-                        resolvedConfidence >= 0.75f -> "Good"
-                        resolvedConfidence >= 0.6f -> "Fair"
-                        else -> "Poor"
-                    }
-                    
+                    val resolvedConfidence = classificationResult?.confidence ?: diagnosticReport.modelConfidence ?: 0f
+                    val label = classificationResult?.diseaseClass?.displayName ?: diagnosticReport.modelLabel
+                    val uncertain = diagnosticReport.isUncertain ||
+                        !diagnosticReport.diseaseName.equals(label, ignoreCase = true)
+                    val quality = if (uncertain) "Uncertain" else "Analyzed"
+
                     val guidance = com.ml.tomatoscan.data.DiseaseKnowledgeBase.forDisease(diagnosticReport.diseaseName)
                     val parsedRecs = parseRecommendations(diagnosticReport.managementRecommendation)
                     val result = ScanResult(
@@ -189,14 +189,14 @@ class TomatoScanViewModel(application: Application) : AndroidViewModel(applicati
                         confidence = resolvedConfidence,
                         timestamp = Date().time,
                         diseaseDetected = diagnosticReport.diseaseName,
-                        severity = determineSeverity(diagnosticReport.diseaseName, resolvedConfidence),
+                        severity = if (!uncertain && label == "Healthy") "Healthy" else "Unknown",
                         description = diagnosticReport.fullReport,
                         recommendations = if (parsedRecs.size >= 2) parsedRecs else guidance.recommendations,
                         treatmentOptions = guidance.treatmentOptions,
                         preventionMeasures = guidance.preventionMeasures,
                         diagnosticReport = diagnosticReport,
-                        onDeviceDiagnosis = classificationResult?.diseaseClass?.displayName,
-                        onDeviceConfidence = classificationResult?.confidence
+                        onDeviceDiagnosis = label,
+                        onDeviceConfidence = classificationResult?.confidence ?: diagnosticReport.modelConfidence
                     )
                     
                     android.util.Log.d("TomatoScanViewModel", "Analysis complete - Disease: ${result.diseaseDetected}, Confidence: ${result.confidence}")
@@ -226,9 +226,17 @@ class TomatoScanViewModel(application: Application) : AndroidViewModel(applicati
                         quality = "Error",
                         confidence = 0f,
                         timestamp = Date().time,
-                        diseaseDetected = "Analysis Error",
+                        diseaseDetected = when (error) {
+                            is AnalysisError.LowConfidence -> "Leaf found, condition unclear"
+                            is AnalysisError.NoLeafDetected -> "No leaf found"
+                            is AnalysisError.PoorImageQuality -> "Photo needs another look"
+                            else -> "Scan unavailable"
+                        },
+                        leafConfidence = pipelineResult.detectionResult?.confidence,
+                        leafBounds = pipelineResult.detectionResult?.boundingBox,
+                        onDeviceConfidence = pipelineResult.classificationResult?.confidence,
                         severity = "Unknown",
-                        description = error.message,
+                        description = mapErrorToMessage(error),
                         recommendations = getErrorRecommendations(error),
                         treatmentOptions = listOf("Consult with a local agricultural expert"),
                         preventionMeasures = listOf("Regular monitoring", "Proper plant spacing")
@@ -236,6 +244,8 @@ class TomatoScanViewModel(application: Application) : AndroidViewModel(applicati
                     _scanResult.value = errorResult
                 }
                 
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 android.util.Log.e("TomatoScanViewModel", "Analysis failed with unexpected error: ${e.message}", e)
                 e.printStackTrace()
@@ -251,34 +261,24 @@ class TomatoScanViewModel(application: Application) : AndroidViewModel(applicati
                     timestamp = Date().time,
                     diseaseDetected = "Analysis Error",
                     severity = "Unknown",
-                    description = "Unable to analyze the image: ${e.message}",
+                    description = mapErrorToMessage(error),
                     recommendations = listOf("Please try again with a clearer image", "Ensure good lighting conditions"),
                     treatmentOptions = listOf("Consult with a local agricultural expert"),
                     preventionMeasures = listOf("Regular monitoring", "Proper plant spacing")
                 )
                 _scanResult.value = errorResult
             } finally {
-                _isLoading.value = false
+                if (scanJob === coroutineContext[Job]) {
+                    _isLoading.value = false
+                    scanJob = null
+                }
                 android.util.Log.d("TomatoScanViewModel", "Loading state cleared")
             }
         }
+        scanJob = job
+        job.start()
     }
-    
-    /**
-     * Determines severity based on disease name and confidence.
-     * Maps disease classifications to severity levels for UI display.
-     */
-    private fun determineSeverity(diseaseName: String, confidence: Float): String {
-        return when {
-            diseaseName.equals("Healthy", ignoreCase = true) -> "Healthy"
-            diseaseName.equals("Uncertain", ignoreCase = true) -> "Unknown"
-            confidence >= 0.9f -> "Severe"
-            confidence >= 0.75f -> "Moderate"
-            confidence >= 0.6f -> "Mild"
-            else -> "Unknown"
-        }
-    }
-    
+
     /**
      * Parses management recommendations into a list format.
      * Splits recommendations by common delimiters for UI display.
@@ -302,7 +302,7 @@ class TomatoScanViewModel(application: Application) : AndroidViewModel(applicati
             is AnalysisError.LowConfidence -> error.message
             is AnalysisError.GeminiUnavailable -> error.message
             is AnalysisError.InvalidImage -> error.message
-            is AnalysisError.UnknownError -> error.message
+            is AnalysisError.UnknownError -> "The scan could not finish. Please try again or restart the app."
         }
     }
     
@@ -347,6 +347,9 @@ class TomatoScanViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun clearAnalysisState() {
+        if (_isLoading.value && _scanResult.value == null) scanJob?.cancel()
+        scanJob = null
+        _isLoading.value = false
         _scanResult.value = null
         _analysisImageUri.value = null
         _directCameraMode.value = false

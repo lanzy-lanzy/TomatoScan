@@ -1,6 +1,6 @@
 package com.ml.tomatoscan.config
 
-import com.ml.tomatoscan.BuildConfig
+import com.ml.tomatoscan.models.DiseaseClass
 
 /**
  * Configuration for ML models (YOLOv11 and TFLite)
@@ -9,16 +9,15 @@ import com.ml.tomatoscan.BuildConfig
 object ModelConfig {
     /**
      * Path to YOLOv11 leaf detection model in assets
-     * Using the new 640x640 trained model (30 epochs, FLOAT32 for maximum accuracy)
-     * Model: YOLO11n with 2.58M parameters, 6.3 GFLOPs
-     * Training: 30 epochs, mAP50-95: 0.995 (99.5% accuracy)
+     * Model: YOLO11s leaf detector (640x640, NCHW FLOAT32)
      */
-    const val YOLO_MODEL_PATH = "tomato_yolo11s_best.tflite"
+    const val YOLO_MODEL_PATH = "tomatoscan_yolo11s_leaf_float32.tflite"
 
     /**
      * Path to TFLite disease classification model in assets
+     * Model: EfficientNetV2-B0 classifier (320x320, NHWC FLOAT32)
      */
-    const val TFLITE_MODEL_PATH = "tomato_disease_model.tflite"
+    const val TFLITE_MODEL_PATH = "tomatoscan_efficientnetv2b0_float32.tflite"
 
     /**
      * Input image size for YOLOv11 detector (width and height)
@@ -28,19 +27,19 @@ object ModelConfig {
 
     /**
      * Input image size for TFLite classifier (width and height)
-     * Model expects 512x512 input
+     * EfficientNetV2-B0 model expects 320x320 input
      */
-    const val TFLITE_INPUT_SIZE = 512
+    const val TFLITE_INPUT_SIZE = 320
 
     /**
      * Minimum confidence threshold for accepting predictions
      * Predictions below this threshold are marked as UNCERTAIN
      */
-    const val CONFIDENCE_THRESHOLD = 0.5f
+    const val CONFIDENCE_THRESHOLD = 0.40f
 
     /**
      * Confidence threshold for YOLOv11 leaf detection
-     * Set to 0.6 to ensure only tomato leaves are detected (not other objects)
+     * A score above this cutoff is not proof of plant species.
      */
     const val DETECTION_CONFIDENCE_THRESHOLD = 0.6f
 
@@ -54,46 +53,18 @@ object ModelConfig {
      */
     const val CROP_PADDING_PERCENT = 0.1f
 
+    val DISEASE_CLASSES = DiseaseClass.classifierLabels.map { it.displayName }
+    const val CLASSIFIER_VERSION = "efficientnetv2b0-465bfb7192f8"
+    const val CLASSIFIER_TEST_ACCURACY = 0.99653179f
 
-
-    /**
-     * Supported disease classes in order matching the training data
-     * Order must match model output indices (0-5)
-     */
-    val DISEASE_CLASSES = listOf(
-        "Bacterial Spot",        // Index 0
-        "Early Blight",          // Index 1
-        "Late Blight",           // Index 2
-        "Septoria Leaf Spot",    // Index 3
-        "Tomato Mosaic Virus",   // Index 4
-        "Healthy"                // Index 5
-    )
-    
-    /**
-     * Model version and training metadata
-     * 
-     * Training Configuration:
-     * - Dual-layer augmentation strategy for maximum robustness
-     * - Pre-training augmentation: 7x dataset expansion (rotation, flip, zoom, brightness, crops)
-     * - Runtime augmentation: Random rotation ±15°, flip, scale ±10%, HSV jitter
-     * - Dataset: PlantVillage tomato diseases (6 classes)
-     * - Batch size: 16, Image size: 640x640
-     */
-    const val MODEL_VERSION = "v6.0-yolo11s-best-float32"
-    const val MODEL_TRAINING_EPOCHS = 69
+    // Full run 20261219-224050, evaluated on 57 held-out PlantDoc images.
+    const val MODEL_VERSION = "yolo11s-leaf-c7adbfd191c2"
     const val MODEL_TRAINING_DATE = "2026-12-19"
     const val MODEL_ARCHITECTURE = "YOLO11s"
     const val MODEL_PARAMETERS = "9.4M"
     const val MODEL_GFLOPS = 21.3f
-    const val MODEL_MAP50_95 = 0.9983f // 99.83% mAP@50-95 (Best epoch 49)
-    
-    /**
-     * Training augmentation details for reference
-     * This helps understand model robustness characteristics
-     */
-    const val TRAINING_AUGMENTATION_STRATEGY = "Dual-Layer"
-    const val PRE_TRAINING_EXPANSION = "7x" // Dataset expanded 7x before training
-    const val RUNTIME_AUGMENTATION = "Rotation ±15°, Flip 50%, Scale ±10%, HSV jitter"
+    const val MODEL_MAP50 = 0.872412f
+    const val MODEL_MAP50_95 = 0.518862f
 
     /**
      * Validates that required model files exist in assets

@@ -11,7 +11,7 @@ sealed class AnalysisError(open val message: String) {
      * @property message User-friendly error message
      */
     data class NoLeafDetected(
-        override val message: String = "No tomato leaf detected in the image. Please ensure the leaf is clearly visible and try again."
+        override val message: String = "The detector could not locate a tomato leaf with enough confidence. Fill the frame with one whole leaf and try again."
     ) : AnalysisError(message)
     
     /**
